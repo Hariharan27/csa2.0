@@ -56,8 +56,9 @@ EVENT = {
     "conference_url": ("conference_url",),
 }
 
-# One result of search_meetings (a call list entry; no transcript). Unverified: no real
-# result seen yet. Attendee email may be a string or a list.
+# One result of search_meetings (a call list entry; no transcript). Seen 2026-12-16:
+# attendees is a list of plain names; get_meeting gives no emails either. Emails come
+# only from get_meeting_participants_enriched (owned meetings).
 SEARCH_ITEM = {
     "attendees": ("attendees", "participants"),
 }
@@ -65,5 +66,6 @@ ATTENDEE = {
     "name": ("name", "display_name"),
     "email": ("email", "emails"),
 }
+ATTENDEE_MORE_PREFIX = "...("   # "...(10 more attendees, use get_meeting ...)..."
 # list_upcoming_meetings event id (seen 2026-12-16).
 EVENT_ID = ("calendar_id", "id")

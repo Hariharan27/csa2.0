@@ -17,6 +17,7 @@ Raw capture file contract (written by the csa-wispr-capture skill):
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
@@ -29,6 +30,7 @@ from csa.sources import wispr_fields as F
 from csa.sources.transcript import parse_turns
 
 SOURCE = "wispr"
+EMAIL_LIKE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 # ---------- raw file ----------
@@ -119,8 +121,15 @@ def _parse_participants(raw: dict[str, Any] | None, meeting_id: str) -> list[Par
 # ---------- call list (no transcript) ----------
 
 def _attendees(rows: Any) -> list[tuple[str, str | None]]:
+    """Attendees as (name, email). search_meetings gives plain names (seen 2026-12-16) and
+    ends long lists with a "...(N more attendees...)" note; calendar events give objects."""
     out: list[tuple[str, str | None]] = []
     for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, str):
+            name = row.strip()
+            if name and not name.startswith(F.ATTENDEE_MORE_PREFIX):
+                out.append((name, name.lower() if EMAIL_LIKE.match(name) else None))
+            continue
         if not isinstance(row, dict):
             continue
         name = _get(row, F.ATTENDEE["name"])

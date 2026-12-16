@@ -36,10 +36,9 @@ Call `search_meetings` with `limit: 1`.
 1. Call `search_meetings` with `sort: "start"` and `since` set to 7 days ago (ISO with Z),
    unless the user gave dates.
 2. Call `list_upcoming_meetings` with `window_hours: 24`.
-3. If the search results show attendees without emails, call `get_meeting` (no
-   `view_transcript`) for those calls and use its attendee list in that entry.
+3. If `has_more` is true, call again with `cursor` until it is false.
 4. Write `~/.csa/runs/calls.json`:
-   `{"fetched_at": "<now, ISO UTC>", "meetings": [<every search_meetings result>],
+   `{"fetched_at": "<now, ISO UTC>", "meetings": [<every search_meetings result, as returned>],
    "upcoming": <the list_upcoming_meetings response>}`
 5. Run `csa calls ~/.csa/runs/calls.json` and show the output as it prints:
    mapped calls, **Other**, and calls coming up.

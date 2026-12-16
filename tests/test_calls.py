@@ -155,3 +155,11 @@ def test_cli_calls_draft_and_other(tmp_path, capsys):
     assert "Moved: Meeting (mtg_list_2) Other -> ACME" in capsys.readouterr().out
     assert main(["other", *d]) == 0
     assert "Other: 1 call(s)" in capsys.readouterr().out
+
+
+def test_attendees_as_plain_names_like_real_wispr():
+    item = {"id": "m9", "title": "Status", "start": "2026-12-16T10:30:00Z", "has_transcript": True,
+            "attendees": ["Ashok M", "Hariharan S",
+                          "...(10 more attendees, use get_meeting with meeting_id=m9)..."]}
+    *_, people = wispr.parse_listing(item)
+    assert people == [("Ashok M", None), ("Hariharan S", None)]
