@@ -42,3 +42,16 @@ PARTICIPANT = {
 # Wispr relationship values (documented): self | colleague | external | unknown.
 RELATIONSHIP_INTERNAL = frozenset({"self", "colleague"})
 RELATIONSHIP_EXTERNAL = frozenset({"external"})
+
+# Connector health check (search_meetings and list_upcoming_meetings responses).
+# Seen in real responses on 2026-12-16.
+SEARCH_RESPONSE = {"meetings": ("meetings",)}
+UPCOMING_RESPONSE = {
+    "events": ("events",),
+    "calendar_connected": ("calendar_connected",),
+}
+EVENT = {
+    "title": ("title",),
+    "start": ("start",),
+    "conference_url": ("conference_url",),
+}

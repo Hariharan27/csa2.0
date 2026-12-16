@@ -30,6 +30,7 @@ from csa.analysis.grouping import GroupResult
 from csa.config import load_settings
 from csa.errors import CSAError
 from csa.models import Meeting, Rating, Side, TranscriptStatus
+from csa.setup import readiness
 from csa.setup.project import ProjectStore, validate_project
 from csa.setup.tags import ProfileStore, TagStore, make_tag
 from csa.sources import wispr
@@ -294,31 +295,33 @@ def cmd_profile_show(args: argparse.Namespace) -> int:
     return 0
 
 
+MARK = {"ok": "[ok]  ", "warn": "[warn]", "todo": "[todo]"}
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     root = _data_dir(args)
     settings = load_settings()
-    profile = ProfileStore(root).load()
-    projects = ProjectStore(root, settings).load_all()
-    meetings = MeetingStore(root).load_all()
-    todo: list[str] = []
-    confirmed = profile.wispr_settings_confirmed_on if profile else None
-    print(f"Wispr settings: {'confirmed ' + confirmed if confirmed else 'not confirmed'}")
-    if not confirmed:
-        todo.append("confirm the Wispr Notetaker settings")
-    print(f"Projects: {len(projects)}")
-    for p in projects:
-        if not p.setup_checked_on:
-            todo.append(f"delivery manager to check project {p.project_code}")
-    if not projects:
-        todo.append("set up your first project")
-    other = [m for m in meetings if not m.project_code]
-    unknown = [m for m in meetings if m.unknown_speakers]
-    print(f"Calls captured: {len(meetings)} (in Other: {len(other)}, with unknown speakers: {len(unknown)})")
-    if other:
-        todo.append(f"sort {len(other)} call(s) in Other")
-    if unknown:
-        todo.append(f"set client/Ideas2IT for unknown speakers in {len(unknown)} call(s)")
-    print("To do: " + ("; ".join(todo) if todo else "nothing"))
+    tz = ZoneInfo(settings.display_tz)
+    connector = readiness.load_connector_check(Path(args.connector))
+    checks = readiness.run_checks(connector, ProfileStore(root).load(),
+                                  ProjectStore(root, settings).load_all(),
+                                  MeetingStore(root).load_all())
+    print("CSA setup check")
+    for c in checks:
+        print(f"  {MARK[c.state.value]} {c.name:<20} {c.found}")
+    fixes = ([c for c in checks if c.state is readiness.State.TODO]
+             + [c for c in checks if c.state is readiness.State.WARN])
+    if fixes:
+        print("\nWhat to do next:")
+        for i, c in enumerate(fixes, start=1):
+            print(f"  {i}. {c.name}: {c.fix}")
+    else:
+        print("\nAll set. Calls will be captured and grouped.")
+    upcoming = readiness.next_calls(connector)
+    if upcoming:
+        print("\nNext calls (tag any that have no client invite):")
+        for title, start in upcoming:
+            print(f"  - {start.astimezone(tz):%a %d %b %H:%M}  {title}")
     return 0
 
 
@@ -399,8 +402,10 @@ def build_parser() -> argparse.ArgumentParser:
     pcw.set_defaults(func=cmd_profile_confirm)
     data_dir(prof.add_parser("show", help="show your profile")).set_defaults(func=cmd_profile_show)
 
-    data_dir(sub.add_parser("status", help="what is set up and what needs attention")).set_defaults(
-        func=cmd_status)
+    st = data_dir(sub.add_parser("status", help="setup check: what is ready, what to fix"))
+    st.add_argument("--connector", default="runs/setup/connector-check.json",
+                    help="Wispr check file written by the setup skill")
+    st.set_defaults(func=cmd_status)
     return parser
 
 

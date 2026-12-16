@@ -182,6 +182,7 @@ csa/analysis/grouping.py           project + series grouping order, Other with g
 csa/analysis/learning.py           rules learned from PM answers (data/rules)
 csa/setup/project.py               project setup model, validation, store (data/projects)
 csa/setup/tags.py                  "starting now" tags and PM profile (data/tags, data/profile)
+csa/setup/readiness.py             setup check: connector, calendar, settings, projects
 csa/pipeline.py                    capture and assign flows across the layers
 csa/store.py                       idempotent, atomic JSON store (data/<kind>/)
 csa/config.py                      all settings, env overridable (CSA_*)

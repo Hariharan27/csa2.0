@@ -153,9 +153,9 @@ def test_cli_setup_tag_capture_other_assign(tmp_path, capsys):
     assert "now in SAMP" in capsys.readouterr().out
 
     assert main(["project", "check", "SAMP", "--by", "dm@ideas2it.com", *d]) == 0
-    assert main(["status", *d]) == 0
+    assert main(["status", "--connector", str(tmp_path / "none.json"), *d]) == 0
     out = capsys.readouterr().out
-    assert "Projects: 1" in out and "confirm the Wispr" in out
+    assert "[ok]   Projects" in out and "[todo] Notetaker settings" in out
 
 
 def test_cli_project_save_lists_problems(tmp_path, capsys):

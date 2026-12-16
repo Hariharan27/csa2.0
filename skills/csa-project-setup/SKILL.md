@@ -18,19 +18,27 @@ email, ad hoc link, in person) be captured and grouped correctly.
   remind the PM to press record in Wispr if it did not start.
 - Run every command from the project root.
 
-## A. First-time check ("set up CSA")
+## A. Setup check ("set up CSA", "check my CSA setup", "is CSA ready?")
 
-1. Check the Wispr connector: call `search_meetings` with `limit: 1`. If the tool is not
-   there, tell the user to connect Wispr Flow in Claude's connector settings and stop.
-2. Run `python3 -m csa status`.
-3. If Wispr settings are not confirmed, ask the user to check these in the Wispr app
-   (Notetaker settings) and say yes when done:
-   - detect any call
-   - start recording automatically
-   - stop when the call ends
-   - consent notice on
-   Then run `python3 -m csa profile confirm-wispr --email <their email>`.
-4. Show the "To do" line from `status` and offer the next step (usually B).
+Like a usage screen: show the PM what is ready and guide them on what is missing.
+
+1. Make two read-only Wispr calls:
+   - `search_meetings` with `limit: 1`, `sort: "start"`
+   - `list_upcoming_meetings` with `window_hours: 24`
+   If a tool is missing or fails, keep its response as `null` and put the message in `error`.
+2. Save the responses as they came back to `runs/setup/connector-check.json`:
+   `{"checked_at": "<now, ISO UTC>", "search_meetings": ..., "upcoming": ..., "error": null}`
+3. Run `python3 -m csa status` and show the checklist as it prints.
+4. Walk the PM through **What to do next**, one item at a time, in plain words:
+   - Wispr connector not working: explain how to add it in Claude's connector settings.
+   - Calendar not connected: ask them to connect it in the Wispr Flow app.
+   - Notetaker settings: list the 4 settings, ask them to say yes when done, then run
+     `python3 -m csa profile confirm-wispr --email <their email>`.
+   - No calls recorded: tell them to check that Wispr records their next call.
+   - No project: go to B.
+5. If **Next calls** lists a call with no client invite (VDI, client email, in person),
+   offer to tag it now (C), with `--at` set to its start time.
+6. After fixing anything, repeat from step 1 so the list shows the new state.
 
 ## B. Set up a new project ("set up a new project")
 
