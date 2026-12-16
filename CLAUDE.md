@@ -86,7 +86,18 @@ Goal: from one Wispr transcript, give a simple client sentiment.
   person brought in, other vendors mentioned, the client correcting our minutes.
 - Base the rating on what the client said, not on what the Ideas2IT side said.
 
-Done when: the skill rates one real call, and every reason has a quote.
+How it is built (keep this split):
+- Claude finds signs and verbatim client quotes and writes a findings file
+  (`skills/csa-call-sentiment/SKILL.md` has the contract).
+- `csa/analysis/sentiment.py` rejects any quote that is not the client's exact words,
+  reporting every problem at once.
+- `csa/analysis/rules.py` is the only place that sets the level and confidence. Signs,
+  weights and thresholds live there; bump `RULES_VERSION` on any change. A test keeps the
+  skill's sign tables in sync with `rules.SIGNS`.
+- One call alone is never High confidence (FR-RAT-05).
+
+Done when: the skill rates one real call, and every reason has a quote. Built and tested
+on sample data; real-call run pending.
 
 ### Step 3: Project setup and call tagging in the skill
 
@@ -157,13 +168,16 @@ Build these only when asked, in roughly this order:
 
 ```
 skills/csa-wispr-capture/SKILL.md  Claude calls Wispr tools, saves runs/raw/<id>.json
-csa/models.py                      shared Meeting / Participant / TranscriptTurn model
+skills/csa-call-sentiment/SKILL.md Claude finds signs + quotes, saves runs/findings/<id>.json
+csa/models.py                      shared Meeting / Rating models (FRS tab field names)
 csa/sources/wispr.py               validate raw capture -> Meeting
 csa/sources/wispr_fields.py        the only place with Wispr key names
 csa/sources/transcript.py          "Speaker: text" parser (source neutral)
-csa/store.py                       idempotent, atomic JSON store (data/meetings/)
+csa/analysis/rules.py              signs, thresholds, level and confidence rules
+csa/analysis/sentiment.py          validate findings + quotes -> Rating
+csa/store.py                       idempotent, atomic JSON store (data/meetings, data/ratings)
 csa/config.py                      all settings, env overridable (CSA_*)
-csa/__main__.py                    CLI: python3 -m csa capture RAW_FILE
+csa/__main__.py                    CLI: python3 -m csa capture | transcript | rate
 tests/                             pytest; fixtures use made-up data only
 ```
 

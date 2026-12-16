@@ -1,7 +1,7 @@
-"""Local store for normalized meetings: one JSON file per meeting.
+"""Local store: one JSON file per record, by kind (meetings, ratings).
 
-Idempotent (FR-CAP-03): saving the same meeting twice writes nothing the second time
-and keeps the first captured_at. Writes are atomic, so a crash never leaves half a file.
+Idempotent (FR-CAP-03): saving the same record twice writes nothing the second time
+and keeps the first timestamp. Writes are atomic, so a crash never leaves half a file.
 Later phases add a Google Sheet store with the same save() contract.
 """
 
@@ -15,8 +15,10 @@ import tempfile
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
+from typing import Any, Protocol
 
-from csa.models import Meeting
+from csa.errors import CSAError
+from csa.models import Meeting, Rating
 
 
 class SaveResult(str, Enum):
@@ -25,43 +27,63 @@ class SaveResult(str, Enum):
     UNCHANGED = "unchanged"
 
 
+class _Record(Protocol):
+    def to_dict(self) -> dict[str, Any]: ...
+    def content_key(self) -> dict[str, Any]: ...
+
+
 _SAFE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 
 
-def _filename(meeting: Meeting) -> str:
-    key = f"{meeting.source}-{meeting.meeting_id}"
+def record_filename(source: str, record_id: str) -> str:
+    key = f"{source}-{record_id}"
     if _SAFE.match(key):
         return f"{key}.json"
     digest = hashlib.sha256(key.encode()).hexdigest()[:24]
-    return f"{meeting.source}-{digest}.json"
+    return f"{source}-{digest}.json"
 
 
-class MeetingStore:
-    def __init__(self, root: Path):
-        self.dir = Path(root) / "meetings"
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
-    def path_for(self, meeting: Meeting) -> Path:
-        return self.dir / _filename(meeting)
 
-    def save(self, meeting: Meeting) -> SaveResult:
-        path = self.path_for(meeting)
-        new = meeting.to_dict()
+class JsonStore:
+    """Files under <root>/<kind>/. `stamp` is the field that keeps its first value."""
+
+    def __init__(self, root: Path, kind: str, stamp: str, volatile: tuple[str, ...]):
+        self.dir = Path(root) / kind
+        self.stamp = stamp
+        self.volatile = volatile
+
+    def path(self, source: str, record_id: str) -> Path:
+        return self.dir / record_filename(source, record_id)
+
+    def read(self, source: str, record_id: str) -> dict[str, Any] | None:
+        path = self.path(source, record_id)
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise CSAError(f"Stored file is corrupt: {path} ({exc.msg})") from exc
+
+    def save(self, source: str, record_id: str, record: _Record) -> SaveResult:
+        path = self.path(source, record_id)
+        new = record.to_dict()
+        old = self.read(source, record_id)
         result = SaveResult.CREATED
-
-        if path.exists():
-            old = json.loads(path.read_text(encoding="utf-8"))
-            old_key = {k: v for k, v in old.items() if k not in ("captured_at", "captured_by")}
-            if old_key == meeting.content_key():
+        if old is not None:
+            old_key = {k: v for k, v in old.items() if k not in self.volatile}
+            if old_key == record.content_key():
                 return SaveResult.UNCHANGED
-            new["captured_at"] = old.get("captured_at") or new["captured_at"]
+            new[self.stamp] = old.get(self.stamp) or new.get(self.stamp)
             result = SaveResult.UPDATED
-
-        if not new.get("captured_at"):
-            new["captured_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        if not new.get(self.stamp):
+            new[self.stamp] = _now_iso()
         self._atomic_write(path, new)
         return result
 
-    def _atomic_write(self, path: Path, data: dict) -> None:
+    def _atomic_write(self, path: Path, data: dict[str, Any]) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".tmp-", suffix=".json")
         try:
@@ -72,3 +94,39 @@ class MeetingStore:
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
+
+
+class MeetingStore:
+    def __init__(self, root: Path):
+        self._store = JsonStore(root, "meetings", "captured_at", ("captured_at", "captured_by"))
+        self.dir = self._store.dir
+
+    def path_for(self, meeting: Meeting) -> Path:
+        return self._store.path(meeting.source, meeting.meeting_id)
+
+    def save(self, meeting: Meeting) -> SaveResult:
+        return self._store.save(meeting.source, meeting.meeting_id, meeting)
+
+    def load(self, source: str, meeting_id: str) -> Meeting:
+        data = self._store.read(source, meeting_id)
+        if data is None:
+            raise CSAError(
+                f"No saved meeting {source}:{meeting_id}. Capture it first "
+                "(python3 -m csa capture <raw file>)."
+            )
+        try:
+            return Meeting.from_dict(data)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CSAError(f"Saved meeting {source}:{meeting_id} is not valid: {exc}") from exc
+
+
+class RatingStore:
+    def __init__(self, root: Path):
+        self._store = JsonStore(root, "ratings", "rated_at", ("rated_at", "rated_by"))
+        self.dir = self._store.dir
+
+    def path_for(self, rating: Rating) -> Path:
+        return self._store.path(rating.meeting_source, rating.meeting_id)
+
+    def save(self, rating: Rating) -> SaveResult:
+        return self._store.save(rating.meeting_source, rating.meeting_id, rating)

@@ -100,6 +100,95 @@ class Meeting:
         data.pop("captured_by", None)
         return data
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Meeting":
+        """Rebuild a Meeting saved by to_dict. Raises KeyError/ValueError on bad data."""
+        if data.get("schema_version") != SCHEMA_VERSION:
+            raise ValueError(f"unsupported meeting schema_version {data.get('schema_version')!r}")
+        known = set(cls.__dataclass_fields__)
+        values = {k: v for k, v in data.items() if k in known}
+        values["start_time"] = _parse_dt(data["start_time"])
+        values["end_time"] = _parse_dt(data["end_time"]) if data.get("end_time") else None
+        values["captured_at"] = _parse_dt(data["captured_at"]) if data.get("captured_at") else None
+        values["transcript_status"] = TranscriptStatus(data["transcript_status"])
+        values["turns"] = [
+            TranscriptTurn(speaker=t["speaker"], text=t["text"], side=Side(t["side"]),
+                           timestamp=t.get("timestamp"))
+            for t in data.get("turns", [])
+        ]
+        values["participants"] = [
+            Participant(**{**p, "side": Side(p["side"])}) for p in data.get("participants", [])
+        ]
+        return cls(**values)
+
+
+# ---------- ratings (FRS Ratings tab) ----------
+
+class RatingLevel(str, Enum):
+    NO_WARNING = "no_warning"
+    WATCH = "watch"
+    CONCERNED = "concerned"
+    HIGH_RISK = "high_risk"
+
+    @property
+    def label(self) -> str:
+        return {"no_warning": "No warning", "watch": "Watch",
+                "concerned": "Concerned", "high_risk": "High risk"}[self.value]
+
+
+class Confidence(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+@dataclass
+class Reason:
+    """One finding behind a rating, always backed by a verbatim client quote."""
+    sign: str
+    weight: str        # strong | supporting | positive
+    note: str          # one line in plain words, written by the AI
+    quote: str         # exact client words, checked against the transcript
+    speaker: str
+    date: str          # meeting date, YYYY-MM-DD
+    timestamp: str | None = None
+    source: str = "call"
+
+
+@dataclass
+class Rating:
+    meeting_id: str
+    meeting_source: str
+    project_code: str | None
+    week: str
+    level: RatingLevel
+    confidence: Confidence
+    coverage: str
+    reasons: list[Reason]
+    actions: list[str]
+    rules_version: str
+    input_hash: str
+    trend: str | None = None          # needs 2+ weeks of ratings (later phase)
+    pm_verdict: str | None = None     # agree | disagree (later phase, FR-REV)
+    pm_reason: str | None = None
+    reviewed_on: str | None = None
+    rated_by: str | None = None
+    rated_at: datetime | None = None
+    schema_version: int = SCHEMA_VERSION
+
+    def to_dict(self) -> dict[str, Any]:
+        return _jsonable(asdict(self))
+
+    def content_key(self) -> dict[str, Any]:
+        data = self.to_dict()
+        for key in ("rated_at", "rated_by"):
+            data.pop(key, None)
+        return data
+
+
+def _parse_dt(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
 
 def _jsonable(value: Any) -> Any:
     if isinstance(value, Enum):

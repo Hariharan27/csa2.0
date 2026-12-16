@@ -1,7 +1,9 @@
 """Command line entry point: python3 -m csa <command>.
 
 Commands
-    capture RAW_FILE   validate a raw Wispr capture, save it, print a report.
+    capture RAW_FILE                      validate a raw Wispr capture, save it, report.
+    transcript MEETING_ID                 print a saved meeting's turns with each side.
+    rate MEETING_ID FINDINGS_FILE         check findings, rate the call, save, report.
 
 Exit codes: 0 ok, 2 bad input or source data, 1 unexpected error.
 """
@@ -14,12 +16,13 @@ import sys
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from csa.analysis import sentiment
 from csa.config import load_settings
 from csa.errors import CSAError
-from csa.models import Meeting, Side, TranscriptStatus
+from csa.models import Meeting, Rating, Side, TranscriptStatus
 from csa.sources import wispr
 from csa.sources import wispr_fields
-from csa.store import MeetingStore
+from csa.store import MeetingStore, RatingStore
 
 log = logging.getLogger("csa")
 
@@ -97,6 +100,59 @@ def cmd_capture(args: argparse.Namespace) -> int:
     return 0
 
 
+def _data_dir(args: argparse.Namespace) -> Path:
+    return Path(args.data_dir) if args.data_dir else load_settings().data_dir
+
+
+def cmd_transcript(args: argparse.Namespace) -> int:
+    meeting = MeetingStore(_data_dir(args)).load(args.source, args.meeting_id)
+    tz = ZoneInfo(load_settings().display_tz)
+    print(f"{meeting.title} | {meeting.start_time.astimezone(tz):%d %b %Y %H:%M} | "
+          f"status {meeting.transcript_status.value}")
+    if meeting.unknown_speakers:
+        print("Unknown side: " + ", ".join(meeting.unknown_speakers))
+    for turn in meeting.turns:
+        if args.client_only and turn.side is not Side.CLIENT:
+            continue
+        stamp = f"[{turn.timestamp}] " if turn.timestamp else ""
+        print(f"{stamp}{turn.speaker} ({turn.side.value}): {turn.text}")
+    return 0
+
+
+def _rating_report(rating: Rating, saved: str) -> str:
+    lines = [
+        f"Rating:      {rating.level.label}",
+        f"Confidence:  {rating.confidence.value}",
+        f"Coverage:    {rating.coverage}",
+        f"Saved:       {saved}",
+    ]
+    if rating.reasons:
+        lines.append("\nReasons:")
+        for r in rating.reasons:
+            at = f", {r.timestamp}" if r.timestamp else ""
+            lines.append(f"  [{r.weight}] {r.sign}: {r.note}")
+            lines.append(f"      \"{r.quote}\" ({r.speaker}, {r.date}{at})")
+    else:
+        lines.append("\nNo warning signs found in the client's words.")
+    if rating.actions:
+        lines.append("\nActions for the PM:")
+        lines.extend(f"  {i}. {a}" for i, a in enumerate(rating.actions, start=1))
+    return "\n".join(lines)
+
+
+def cmd_rate(args: argparse.Namespace) -> int:
+    root = _data_dir(args)
+    meeting = MeetingStore(root).load(args.source, args.meeting_id)
+    findings = sentiment.load_findings(Path(args.findings_file))
+    rating = sentiment.rate_meeting(meeting, findings, rated_by=args.rated_by)
+    store = RatingStore(root)
+    result = store.save(rating)
+    log.info("rate meeting_id=%s level=%s result=%s", rating.meeting_id,
+             rating.level.value, result.value)
+    print(_rating_report(rating, f"{result.value} -> {store.path_for(rating)}"))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="csa", description="CSA 2.0 tools")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging to stderr")
@@ -112,6 +168,21 @@ def build_parser() -> argparse.ArgumentParser:
     cap.add_argument("--data-dir", help="where to save (default: CSA_DATA_DIR or ./data)")
     cap.add_argument("--captured-by", help="email of the person running capture")
     cap.set_defaults(func=cmd_capture)
+
+    tr = sub.add_parser("transcript", help="print a saved meeting's turns with each side")
+    tr.add_argument("meeting_id")
+    tr.add_argument("--source", default="wispr")
+    tr.add_argument("--client-only", action="store_true", help="print only client turns")
+    tr.add_argument("--data-dir", help="where meetings are saved (default: CSA_DATA_DIR or ./data)")
+    tr.set_defaults(func=cmd_transcript)
+
+    rate = sub.add_parser("rate", help="check findings, rate one call, save the rating")
+    rate.add_argument("meeting_id")
+    rate.add_argument("findings_file", help="findings JSON written by the skill")
+    rate.add_argument("--source", default="wispr")
+    rate.add_argument("--rated-by", help="email of the person running the rating")
+    rate.add_argument("--data-dir", help="where meetings are saved (default: CSA_DATA_DIR or ./data)")
+    rate.set_defaults(func=cmd_rate)
     return parser
 
 
