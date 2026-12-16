@@ -6,13 +6,17 @@ Other: still captured, with up to two guesses for the PM.
 
   1. tag          "starting now" tag within 30 minutes of the call's start     high
   2. note_tag     #CODE in the PM's Wispr notes                               high
+     title        project name in the call title (not a generic title)       high
   3. spoken_name  project name said by an Ideas2IT speaker in the first 3 min high
   4. calendar     attendee email or domain listed in a project's setup        high
   5. learned_rule rules from earlier PM answers                    high 2+ / medium 1
   6. similar_call shares a client speaker with the project's calls (8 weeks)  medium
   7. none         Other
 
-The series comes from the tag, else a series name said in the opener, else a learned
+Without a transcript (a call only listed, not captured) the transcript signals do not
+fire; calendar, title, rules and tags still do.
+
+The series comes from the tag, else a series name in the title or said in the opener, else a learned
 rule, else the project's weekly slot (same weekday, start within 30 minutes).
 """
 
@@ -88,6 +92,11 @@ def opener_text(meeting: Meeting, side: Side | None) -> str:
     return norm_name(" ".join(out))
 
 
+def title_text(title: str) -> str:
+    """Normalized title for phrase matching; '' for generic titles. Underscores split words."""
+    return "" if is_generic_title(title) else norm_name(title.replace("_", " "))
+
+
 def _says(text: str, phrase: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(norm_name(phrase))}(?!\w)", text) is not None
 
@@ -116,9 +125,10 @@ def _slot_series(project: Project, start: datetime) -> Series | None:
     return hits[0] if len(hits) == 1 else None
 
 
-def _series(project: Project, meeting: Meeting, rule_series: str | None) -> Series | None:
-    opener = opener_text(meeting, None)
-    spoken = [s for s in project.series if any(_says(opener, n) for n in s.spoken_names)]
+def series_for(project: Project, meeting: Meeting, rule_series: str | None = None) -> Series | None:
+    """The project's recurring call this meeting belongs to: by name, rule, then time slot."""
+    heard = opener_text(meeting, None) + " | " + title_text(meeting.title)
+    spoken = [s for s in project.series if any(_says(heard, n) for n in s.spoken_names)]
     if len(spoken) == 1:
         return spoken[0]
     if rule_series and (s := project.series_by_id(rule_series)):
@@ -144,7 +154,7 @@ def group(meeting: Meeting, projects: list[Project], tags: list[Tag], rules: lis
 
     def done(code: str, source: str, confidence: str, series: Series | None = None,
              rule_series: str | None = None) -> GroupResult:
-        s = series or _series(by_code[code], meeting, rule_series)
+        s = series or series_for(by_code[code], meeting, rule_series)
         return GroupResult(code, s.series_id if s else None, s.name if s else None,
                            source, confidence, [], skipped)
 
@@ -165,6 +175,12 @@ def group(meeting: Meeting, projects: list[Project], tags: list[Tag], rules: lis
     codes = {m.upper() for m in NOTE_TAG_RE.findall(meeting.notes)} & set(by_code)
     if (code := _single(codes, "note_tag", skipped)):
         return done(code, "note_tag", "high")
+
+    # 2b. project name in the call title
+    title = title_text(meeting.title)
+    codes = {p.project_code for p in projects if any(_says(title, n) for n in p.spoken_names)}
+    if (code := _single(codes, "title", skipped)):
+        return done(code, "title", "high")
 
     # 3. project name said by an Ideas2IT speaker in the opener
     opener = opener_text(meeting, Side.IDEAS2IT)

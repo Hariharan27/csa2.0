@@ -1,16 +1,17 @@
 ---
 name: csa-wispr-capture
-description: Read client calls recorded by Wispr Flow Notetaker through the Wispr Flow connector, and save each as a clean CSA meeting record with speakers marked client or Ideas2IT. Use when the user asks to check the Wispr connection, list recent Wispr calls, or capture or show a call's transcript for the Customer Sentiment Agent (CSA 2.0).
+description: List the PM's calls from Wispr Flow Notetaker with each call mapped to its project (unmatched calls go to Other), and capture a call in full with speakers marked client or Ideas2IT. Use when the user says "list my calls", "show my recent calls", asks which project a call belongs to, or wants to capture or see a call's transcript for the Customer Sentiment Agent (CSA 2.0).
 ---
 
-# CSA: Wispr capture
+# CSA: List and capture calls
 
-Reads meetings from Wispr Flow and saves them as CSA meeting records. Phase 1, step 1.
+Lists the PM's calls mapped to projects, and captures a call in full for analysis.
 
 ## Rules
 
 - **Read only.** Use only these Wispr tools: `search_meetings`, `get_meeting`,
-  `get_meeting_participants_enriched`, `list_meeting_series`, `get_calendar_event`.
+  `get_meeting_participants_enriched`, `list_meeting_series`, `get_calendar_event`,
+  `list_upcoming_meetings`.
   Never call a tool that changes Wispr (`add_to_meeting_notes`, `edit_meeting_notes`,
   `create_folder`, `add_meeting_to_folder`, `add_series_to_folder`,
   `remove_meeting_from_folder`, `rename_folder`, `stop_adding_series_to_folder`).
@@ -30,13 +31,26 @@ Call `search_meetings` with `limit: 1`.
 - Error: show it in one line and stop.
 - Empty list: say the connector works but there are no Wispr meetings yet. Stop.
 
-### 2. List recent meetings
+### 2. List my calls ("list my calls", "show my recent calls")
 
-Call `search_meetings` with `sort: "start"` and `since` set to 7 days ago (ISO with Z),
-unless the user gave a date or a name. Show a short table: local date and time, title,
-has transcript (yes/no), shared (yes/no).
+1. Call `search_meetings` with `sort: "start"` and `since` set to 7 days ago (ISO with Z),
+   unless the user gave dates.
+2. Call `list_upcoming_meetings` with `window_hours: 24`.
+3. If the search results show attendees without emails, call `get_meeting` (no
+   `view_transcript`) for those calls and use its attendee list in that entry.
+4. Write `~/.csa/runs/calls.json`:
+   `{"fetched_at": "<now, ISO UTC>", "meetings": [<every search_meetings result>],
+   "upcoming": <the list_upcoming_meetings response>}`
+5. Run `csa calls ~/.csa/runs/calls.json` and show the output as it prints:
+   mapped calls, **Other**, and calls coming up.
+6. End with one next step:
+   - Other has calls: "Want to sort them? For each: put it in a project, or set up a new
+     project from it." Then follow the **csa-project-setup** skill, part C.
+   - Otherwise: "Want me to analyse one of these calls?"
 
-### 3. Pick the meeting
+If the user wants one call in full (transcript, rating), go on to step 3.
+
+### 3. Pick the call to capture
 
 Use the one the user named. Otherwise use the most recent meeting with a transcript and
 say which one you picked.
@@ -79,7 +93,7 @@ Add `--show-transcript` when the user wants the full transcript. Add
   Ideas2IT, then re-run with `--client "Name"` / `--internal "Name"` for each.
 - "still processing": tell the user to try again later.
 - "Project: Other": no setup, tag or rule matched. Offer to sort it now (the
-  **csa-project-setup** skill, part D). If no project is set up yet, offer to set one up.
+  **csa-project-setup** skill, part C). If no project is set up yet, offer to set one up.
 - "Ambiguous": a signal matched two projects. Mention it; the PM may want more specific
   spoken names in setup.
 

@@ -81,7 +81,9 @@ def rules_from_assignment(meeting: Meeting, project_code: str, series_id: str | 
                           added_by: str | None, tz: str, today: date | None = None) -> list[Rule]:
     on = (today or datetime.now(timezone.utc).date()).isoformat()
     rules: list[Rule] = []
-    client_speakers = sorted({norm_name(t.speaker) for t in meeting.turns if t.side is Side.CLIENT})
+    client_speakers = sorted({norm_name(t.speaker) for t in meeting.turns if t.side is Side.CLIENT}
+                             | {norm_name(p.name) for p in meeting.participants
+                                if p.side is Side.CLIENT})
     for name in client_speakers:
         rules.append(Rule("speaker", name, project_code, series_id, added_by, on))
     if not is_generic_title(meeting.title):

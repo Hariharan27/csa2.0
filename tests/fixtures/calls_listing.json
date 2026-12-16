@@ -1,0 +1,26 @@
+{
+  "fetched_at": "2026-12-17T12:00:00Z",
+  "meetings": [
+    {"id": "mtg_list_1", "title": "Sample Co - Sprint review", "start": "2026-12-15T05:30:00Z",
+     "end": "2026-12-15T06:00:00Z", "has_transcript": true,
+     "attendees": [{"name": "Priya Nair", "email": "priya@ideas2it.com"},
+                   {"name": "Dana Smith", "email": "dana@sampleco.example"}]},
+    {"id": "mtg_list_2", "title": "Meeting", "start": "2026-12-16T09:00:00Z",
+     "end": "2026-12-16T09:30:00Z", "has_transcript": true,
+     "attendees": [{"name": "Priya Nair", "email": "priya@ideas2it.com"},
+                   {"name": "Ravi Kumar", "email": "ravi@acme.example"},
+                   {"name": "Meena Iyer", "email": ["meena@acme.example"]},
+                   {"name": "Pat Doe", "email": "pat@gmail.com"}]},
+    {"id": "mtg_list_3", "title": "Weekly catch-up", "start": "2026-12-17T09:00:00Z",
+     "end": "2026-12-17T09:30:00Z", "has_transcript": false,
+     "attendees": [{"name": "Ravi Kumar", "email": "ravi@acme.example"}]},
+    {"id": "mtg_list_4", "title": "Quick call", "start": "2026-12-17T10:00:00Z",
+     "has_transcript": true, "attendees": [{"name": "Lee Wong"}]}
+  ],
+  "upcoming": {"calendar_connected": true, "events": [
+    {"calendar_id": "evt_1", "title": "Sample Co weekly status", "start": "2026-12-18T10:30:00Z",
+     "end": "2026-12-18T11:00:00Z", "attendees": [{"name": "Dana Smith", "response": "accepted"}]},
+    {"calendar_id": "evt_2", "title": "Ascend - Stand Up", "start": "2026-12-18T05:30:00Z",
+     "attendees": [{"name": "Someone Else"}]}
+  ]}
+}

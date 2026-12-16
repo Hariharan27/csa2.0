@@ -7,7 +7,7 @@
       "name": "csa",
       "source": "./",
       "description": "Capture Wispr Flow client calls, group them by project, and rate client sentiment.",
-      "version": "0.2.1"
+      "version": "0.3.0"
     }
   ]
 }

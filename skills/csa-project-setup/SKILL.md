@@ -1,6 +1,6 @@
 ---
 name: csa-project-setup
-description: One-time setup for the Customer Sentiment Agent (CSA 2.0) - check that Wispr and CSA are ready, set up a project (team, client team, client-provided emails, client domains, recurring calls), tag a call that is starting now so it is grouped to the right project, and sort calls that landed in Other. Use when the user says "set up CSA", "set up a new project", "starting the <client> call now", "what's in Other", or wants to change a project's team or recurring calls.
+description: Setup for the Customer Sentiment Agent (CSA 2.0) - check that Wispr and CSA are ready, set up a project (team, client team, client-provided emails, client domains, recurring calls) from scratch or from a call, sort calls in Other into a project, and optionally tag a call that is starting now. Use when the user says "set up CSA", "check my CSA setup", "set up a new project", "what's in Other", "this call is for <project>", "new project from this call", "starting the <client> call now", or wants to change a project's team or recurring calls.
 ---
 
 # CSA: Project setup and call tagging
@@ -38,7 +38,7 @@ Like a usage screen: show the PM what is ready and guide them on what is missing
    - No calls recorded: tell them to check that Wispr records their next call.
    - No project: go to B.
 5. If **Next calls** lists a call with no client invite (VDI, client email, in person),
-   offer to tag it now (C), with `--at` set to its start time.
+   offer to tag it now (D, optional), with `--at` set to its start time.
 6. After fixing anything, repeat from step 1 so the list shows the new state.
 
 ## B. Set up a new project ("set up a new project")
@@ -93,13 +93,40 @@ Like a usage screen: show the PM what is ready and guide them on what is missing
      calls, and suggest a more specific one.
 4. Tell the user it is saved and that the **delivery manager** should check it:
    `csa project check <CODE> --by <delivery manager email>`.
-5. Suggest a 2-minute internal **test call**: tag it (C), record it in Wispr, saying the
-   project name in the first line, then capture it with the **csa-wispr-capture** skill.
+5. Suggest a 2-minute internal **test call**: record it in Wispr, saying the
+   project name in the first line, then say "list my calls".
 
 **Changing a project:** `csa project show <CODE> > ~/.csa/runs/setup/<CODE>.json`,
 edit only what the user asked, then save again.
 
-## C. Tag a call that is starting now
+## C. Sort calls in Other (main way to map calls)
+
+Calls that CSA cannot map wait in Other. Nothing is lost.
+
+1. Run `csa other` and show the list (time, title, people, guess).
+2. Ask, once, for all of them: "For each call: a project code, **new** for a new project,
+   or **skip**." Accept short replies such as "1 SAMP, 2 new, 3 skip".
+3. **Existing project:** run
+   `csa assign <meeting_id> <CODE> --by <their email>`
+   (add `--series <series_id>` if they named the recurring call; otherwise CSA picks it by
+   day and time). If people are listed with no email and you can't tell the side, ask and
+   add `--client "Name"` / `--internal "Name"`.
+4. **New project from the call:**
+   1. Ask: "Does this call repeat every week?" Then run
+      `csa project draft <meeting_id> [--recurring]`.
+   2. Show what was filled (client domain, client people, our people, recurring time) and
+      ask, in one message, only for **Still needed** plus anyone under
+      "not sure which side". Offer to add roles or a client main contact.
+   3. Fill those into the draft file it printed (keep everything else), then run
+      `csa project save <draft file>`. Fix any listed problems with the user.
+   4. Run `csa assign <meeting_id> <CODE> --by <their email>`.
+5. Report in a few lines: which calls went where, and the **Moved:** lines (other calls
+   that now match automatically). Say similar calls will map themselves next time.
+
+## D. Tag a call before it starts (optional)
+
+Only needed if the PM wants a call with **no invite** (VDI, client email, in person)
+filed before it ends. If they skip it, the call goes to Other and they sort it after (C).
 
 When the user says something like "starting the Sample Co sprint review now":
 
@@ -108,25 +135,12 @@ When the user says something like "starting the Sample Co sprint review now":
    "one-off". Don't ask if only one fits what they said.
 3. Run `csa tag <CODE> --series <series_id>` (leave out `--series` for a
    one-off; add `--at "<YYYY-MM-DDTHH:MM>"` if the call started earlier, local time).
-4. Reply in two lines: what was tagged, and **"Press record in Wispr if it hasn't
-   started."** Also suggest saying the project name in the opening line.
-
-A call that starts within 30 minutes of the tag is grouped to it at capture time.
-
-## D. Sort calls in Other
-
-1. Run `csa other`. Show each call: time, title, speakers, guesses.
-2. Ask the user where each goes. Accept short replies such as "1 SAMP sprint review,
-   2 internal". "Internal" or "skip" means leave it in Other.
-3. For each answer run:
-   `csa assign <meeting_id> <CODE> [--series <series_id>] --by <their email>`
-   If the call lists unknown speakers, ask which are client and add `--client "Name"` /
-   `--internal "Name"` for each, so the skill learns them.
-4. Say how many calls were sorted and that similar calls will group themselves next time.
+4. Reply in two lines: what was tagged, and **"This does not start recording; press
+   record in Wispr if it hasn't started."**
 
 ## How grouping works (for questions)
 
-First match wins: tag → #CODE in Wispr notes → project name said by our side in the
-first 3 minutes → invite attendees from setup → learned rules → shared client speakers
-with recent calls → **Other**. A call the PM sorted by hand is never changed by a later
-capture.
+First match wins: tag → #CODE in Wispr notes → project name in the call title →
+project name said by our side in the first 3 minutes → invite attendees from setup →
+learned rules → shared client speakers with recent calls → **Other**. Saving a project
+or sorting a call re-maps the other calls. A call the PM sorted by hand never changes.

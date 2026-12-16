@@ -129,12 +129,15 @@ Full user flow: one-pager "CSA 2.0: Call capture and grouping flow"
   list, including client-provided emails → Wispr `relationship` → email domain.
 - **Grouping order**, first match wins; store the source and confidence on every call:
   1. starting-now tag within 30 minutes of the call's start
-  2. `#code` in the PM's Wispr notes
+  2. `#code` in the PM's Wispr notes, or the project name in the call title
   3. project spoken name said by an Ideas2IT speaker in the first 3 minutes
   4. calendar link: recurring series, or attendee domains from setup
   5. learned rules from earlier PM answers (speakers, title, time slot)
   6. similarity to the PM's calls in the last 8 weeks
   7. nothing matches → **Other**
+- **List my calls:** calls are mapped from title, time and attendees alone (no
+  transcript), stored in a call index, and re-mapped when setup changes. From Other the
+  PM puts a call in a project or drafts a new project from it.
 - **Other:** captured anyway. Show Other calls first next time, with the top 2 guesses.
   A PM answer adds a rule; never learn from unconfirmed guesses (FR-GRP-12).
 
@@ -183,13 +186,16 @@ csa/analysis/learning.py           rules learned from PM answers (data/rules)
 csa/setup/project.py               project setup model, validation, store (data/projects)
 csa/setup/tags.py                  "starting now" tags and PM profile (data/tags, data/profile)
 csa/setup/readiness.py             setup check: connector, calendar, settings, projects
-csa/pipeline.py                    capture and assign flows across the layers
+csa/calls.py                       call index: every known call and its project (data/calls)
+csa/setup/draft.py                 draft a new project from a call's attendees and time
+csa/pipeline.py                    list, capture, regroup and assign flows across the layers
 csa/store.py                       idempotent, atomic JSON store (data/<kind>/)
 csa/config.py                      all settings, env overridable (CSA_*)
 bin/csa                            launcher: runs the CLI from any folder
 .claude-plugin/                    plugin.json + marketplace.json (plugin "csa")
 csa/__main__.py                    CLI: csa capture | transcript | rate | project |
-                                   tag | other | assign | profile | status
+                                   tag | calls | other | regroup | assign |
+                                   profile | status | where
 tests/                             pytest; fixtures use made-up data only
 ```
 

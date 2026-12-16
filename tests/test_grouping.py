@@ -189,3 +189,13 @@ def test_rules_from_assignment_skip_generic_title(samp):
 def test_slot_of_uses_timezone():
     assert slot_of(TUE_1100, TZ) == "tue 11:00"
     assert slot_of(TUE_1100, "UTC") == "tue 05:30"
+
+
+def test_title_with_underscores_maps_and_picks_series(samp, othr):
+    m = meeting([], title="Sample Co_Sprint Review", start=TUE_1100 + timedelta(days=1))
+    r = run(m, [samp, othr])
+    assert (r.project_code, r.source, r.series_id) == ("SAMP", "title", "sprint-review")
+
+
+def test_generic_title_is_ignored(samp):
+    assert run(meeting([], title="Weekly"), [samp]).source != "title"

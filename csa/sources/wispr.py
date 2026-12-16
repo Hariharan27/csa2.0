@@ -116,6 +116,63 @@ def _parse_participants(raw: dict[str, Any] | None, meeting_id: str) -> list[Par
     return people
 
 
+# ---------- call list (no transcript) ----------
+
+def _attendees(rows: Any) -> list[tuple[str, str | None]]:
+    out: list[tuple[str, str | None]] = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        name = _get(row, F.ATTENDEE["name"])
+        email = _get(row, F.ATTENDEE["email"])
+        if isinstance(email, list):
+            email = next((e for e in email if isinstance(e, str)), None)
+        email = email.strip().lower() if isinstance(email, str) and "@" in email else None
+        name = name.strip() if isinstance(name, str) and name.strip() else (email or "")
+        if name:
+            out.append((name, email))
+    return out
+
+
+def parse_listing(item: Any) -> tuple[str, str, datetime, datetime | None, bool,
+                                      list[tuple[str, str | None]]]:
+    """One search_meetings result -> (id, title, start, end, has_transcript, attendees)."""
+    if not isinstance(item, dict):
+        raise SourceSchemaError(SOURCE, "call list entry is not an object")
+    record = _unwrap(item, "meeting")
+    meeting_id = _get(record, F.MEETING["meeting_id"])
+    if not isinstance(meeting_id, (str, int)) or str(meeting_id).strip() == "":
+        raise SourceSchemaError(SOURCE, "call list entry has no meeting id")
+    meeting_id = str(meeting_id)
+    start = _parse_time(_get(record, F.MEETING["start"]), "start", meeting_id)
+    end_raw = _get(record, F.MEETING["end"])
+    end = _parse_time(end_raw, "end", meeting_id) if end_raw else None
+    title = str(_get(record, F.MEETING["title"], "") or "(untitled)").strip()
+    has_transcript = _get(record, F.MEETING["has_transcript"]) is True
+    return meeting_id, title, start, end, has_transcript, _attendees(
+        _get(record, F.SEARCH_ITEM["attendees"]))
+
+
+def parse_upcoming(event: Any) -> tuple[str, str, datetime, datetime | None,
+                                        list[tuple[str, str | None]]] | None:
+    """One list_upcoming_meetings event -> (calendar id, title, start, end, attendees)."""
+    if not isinstance(event, dict):
+        return None
+    event_id = _get(event, F.EVENT_ID)
+    start = _get(event, F.EVENT["start"])
+    if not isinstance(event_id, str) or not isinstance(start, str):
+        return None
+    try:
+        start_dt = _parse_time(start, "start", event_id)
+        end_raw = _get(event, F.MEETING["end"])
+        end_dt = _parse_time(end_raw, "end", event_id) if end_raw else None
+    except SourceSchemaError:
+        return None
+    title = str(_get(event, F.EVENT["title"]) or "(untitled)").strip()
+    return event_id, title, start_dt, end_dt, _attendees(
+        _get(event, F.SEARCH_ITEM["attendees"]))
+
+
 # ---------- meeting ----------
 
 def parse_meeting(

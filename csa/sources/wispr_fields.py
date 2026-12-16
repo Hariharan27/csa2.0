@@ -55,3 +55,15 @@ EVENT = {
     "start": ("start",),
     "conference_url": ("conference_url",),
 }
+
+# One result of search_meetings (a call list entry; no transcript). Unverified: no real
+# result seen yet. Attendee email may be a string or a list.
+SEARCH_ITEM = {
+    "attendees": ("attendees", "participants"),
+}
+ATTENDEE = {
+    "name": ("name", "display_name"),
+    "email": ("email", "emails"),
+}
+# list_upcoming_meetings event id (seen 2026-12-16).
+EVENT_ID = ("calendar_id", "id")

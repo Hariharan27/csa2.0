@@ -4,9 +4,11 @@ Commands
     capture RAW_FILE                  validate a raw Wispr capture, group it, save, report.
     transcript MEETING_ID             print a saved meeting's turns with each side.
     rate MEETING_ID FINDINGS_FILE     check findings, rate the call, save, report.
-    project save|show|list|check      one-time project setup (FRS Config + People).
+    project save|show|list|check|draft  project setup; draft one from a call in Other.
     tag CODE [--series ID]            "starting now": the next call belongs to CODE.
+    calls FILE                        map listed calls (and upcoming ones) to projects.
     other                             list calls that matched no project, with guesses.
+    regroup                           map all calls again after a setup change.
     assign MEETING_ID CODE            put a call in a project; learn rules from it.
     profile confirm-wispr|show        record that Wispr settings are done (FR-SET-06).
     status                            what is set up and what needs attention.
@@ -27,15 +29,17 @@ from zoneinfo import ZoneInfo
 from csa import pipeline
 from csa.analysis import sentiment
 from csa.analysis.grouping import GroupResult
+from csa.calls import CallEntry
 from csa.config import load_settings
 from csa.errors import CSAError
 from csa.models import Meeting, Rating, Side, TranscriptStatus
 from csa.setup import readiness
+from csa.setup.draft import draft_from_call
 from csa.setup.project import ProjectStore, validate_project
 from csa.setup.tags import ProfileStore, TagStore, make_tag
 from csa.sources import wispr
 from csa.sources import wispr_fields
-from csa.store import MeetingStore, RatingStore
+from csa.store import MeetingStore, RatingStore, SaveResult, record_filename
 
 log = logging.getLogger("csa")
 
@@ -203,6 +207,9 @@ def cmd_project_save(args: argparse.Namespace) -> int:
     if not project.setup_checked_on:
         print("  Not yet checked by the delivery manager "
               f"(csa project check {project.project_code} --by EMAIL).")
+    if result is not SaveResult.UNCHANGED:
+        moves = pipeline.regroup(settings, _data_dir(args))
+        _print_moves(moves)
     return 0
 
 
@@ -250,18 +257,110 @@ def cmd_tag(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_other(args: argparse.Namespace) -> int:
+def _when(dt: datetime, tz: ZoneInfo) -> str:
+    return f"{dt.astimezone(tz):%a %d %b %H:%M}"
+
+
+def _people(entry: CallEntry) -> str:
+    names = [a.name + (f" ({a.email})" if a.email else "") for a in entry.attendees[:4]]
+    more = len(entry.attendees) - 4
+    return ", ".join(names) + (f" +{more}" if more > 0 else "") if names else "no attendees listed"
+
+
+def _mapped(entry: CallEntry) -> str:
+    if entry.is_other:
+        return "Other"
+    series = f" / {entry.series_name}" if entry.series_name else ""
+    how = "you" if entry.group_source == "pm" else entry.group_source
+    return f"{entry.project_code}{series} ({how})"
+
+
+def _print_other(others: list[CallEntry], tz: ZoneInfo) -> None:
+    for i, e in enumerate(others, start=1):
+        guess = ", ".join(e.group_guesses) or "none"
+        print(f"  {i}. {_when(e.start_time, tz)}  {e.title}  [id {e.meeting_id}]")
+        print(f"     people: {_people(e)} | guess: {guess}")
+
+
+def _print_moves(moves: list[pipeline.Move]) -> None:
+    for m in moves:
+        print(f"Moved: {m.entry.title} ({m.entry.meeting_id}) "
+              f"{m.old_code or 'Other'} -> {m.new_code or 'Other'}")
+
+
+def cmd_calls(args: argparse.Namespace) -> int:
     settings = load_settings()
     tz = ZoneInfo(settings.display_tz)
-    others = sorted((m for m in MeetingStore(_data_dir(args)).load_all() if not m.project_code),
-                    key=lambda m: m.start_time, reverse=True)
+    try:
+        data = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise CSAError(f"Calls file not found: {args.file}") from exc
+    except json.JSONDecodeError as exc:
+        raise CSAError(f"Calls file is not valid JSON: {args.file} ({exc.msg})") from exc
+    items, events = pipeline.load_calls_file(data)
+    view = pipeline.list_calls(items, events, settings, _data_dir(args))
+    log.info("calls listed=%d other=%d upcoming=%d", len(view.listed), len(view.other),
+             len(view.upcoming))
+
+    print("Your calls" if view.listed else "No recorded calls in this period.")
+    for e in view.listed:
+        status = "" if e.has_transcript else "  (no transcript yet)"
+        print(f"  {_when(e.start_time, tz)}  {e.title:<34} -> {_mapped(e)}{status}")
+    if view.other:
+        print(f"\nOther: {len(view.other)} call(s) need a project")
+        _print_other(view.other, tz)
+    if view.upcoming:
+        print("\nComing up")
+        for u in view.upcoming:
+            where = (f"{u.project_code}" + (f" / {u.series_name}" if u.series_name else "")
+                     if u.project_code else "no project yet")
+            print(f"  {_when(u.start_time, tz)}  {u.title:<34} -> {where}")
+    if view.other:
+        print("\nNext: sort the Other calls - put each in a project, or set up a new project from it.")
+    elif view.listed:
+        print("\nNext: all calls are mapped. Analyse one?")
+    return 0
+
+
+def cmd_other(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    others = pipeline.other_calls(settings, _data_dir(args))
     if not others:
         print("No calls in Other.")
-    for i, m in enumerate(others, start=1):
-        guesses = ", ".join(m.group_guesses) or "no guess"
-        speakers = ", ".join(sorted({t.speaker for t in m.turns if t.side is not Side.IDEAS2IT})) or "-"
-        print(f"{i}. {m.start_time.astimezone(tz):%a %d %b %H:%M} | {m.title} | id {m.meeting_id}")
-        print(f"   guesses: {guesses} | client/unknown speakers: {speakers}")
+        return 0
+    print(f"Other: {len(others)} call(s) need a project")
+    _print_other(others, ZoneInfo(settings.display_tz))
+    return 0
+
+
+def cmd_regroup(args: argparse.Namespace) -> int:
+    moves = pipeline.regroup(load_settings(), _data_dir(args))
+    _print_moves(moves)
+    print(f"{len(moves)} call(s) changed project." if moves else "No calls changed project.")
+    return 0
+
+
+def cmd_project_draft(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    meeting = pipeline.find_call(args.source, args.meeting_id, settings, _data_dir(args))
+    profile = ProfileStore(_data_dir(args)).load()
+    draft, missing, unsure = draft_from_call(meeting, settings, args.pm or (
+        profile.email if profile else None), args.recurring)
+    out = (Path(args.out) if args.out else
+           settings.runs_dir / "setup" / f"draft-{record_filename(args.source, args.meeting_id)}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(draft, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Draft from call: {meeting.title} ({_when(meeting.start_time, ZoneInfo(settings.display_tz))})")
+    print(f"  client domains: {', '.join(draft['client_domains']) or 'none found'}")
+    print(f"  client people:  {', '.join(p['name'] for p in draft['client_team']) or 'none found'}")
+    print(f"  our people:     {', '.join(p['name'] for p in draft['ideas2it_team']) or 'none found'}")
+    if draft["series"]:
+        s = draft["series"][0]
+        print(f"  recurring:      {s['name']}, {s['weekday']} {s['start_time']}")
+    if unsure:
+        print(f"  not sure which side: {', '.join(unsure)}")
+    print(f"Still needed: {', '.join(missing) or 'nothing'}")
+    print(f"Saved draft: {out}")
     return 0
 
 
@@ -274,6 +373,7 @@ def cmd_assign(args: argparse.Namespace) -> int:
     series = f" / {m.series_name}" if m.series_name else ""
     print(f"Call {m.meeting_id} ({m.title}) is now in {m.project_code}{series}.")
     print(f"Learned {out.new_rules} new rule(s) for grouping calls like this.")
+    _print_moves(out.moves)
     if m.unknown_speakers:
         print("Unknown side for: " + ", ".join(m.unknown_speakers))
     return 0
@@ -373,6 +473,13 @@ def build_parser() -> argparse.ArgumentParser:
     ps = data_dir(proj.add_parser("save", help="validate a project file and save it"))
     ps.add_argument("file")
     ps.set_defaults(func=cmd_project_save)
+    pd = data_dir(proj.add_parser("draft", help="draft a new project from a call"))
+    pd.add_argument("meeting_id")
+    pd.add_argument("--source", default="wispr")
+    pd.add_argument("--recurring", action="store_true", help="the call repeats weekly")
+    pd.add_argument("--pm", help="PM email (default: your profile email)")
+    pd.add_argument("--out", help="where to write the draft (default: <runs>/setup/)")
+    pd.set_defaults(func=cmd_project_draft)
     pv = data_dir(proj.add_parser("show", help="print a project as JSON"))
     pv.add_argument("code")
     pv.set_defaults(func=cmd_project_show)
@@ -390,6 +497,12 @@ def build_parser() -> argparse.ArgumentParser:
     tag.set_defaults(func=cmd_tag)
 
     data_dir(sub.add_parser("other", help="calls that matched no project")).set_defaults(func=cmd_other)
+
+    cl = data_dir(sub.add_parser("calls", help="map listed calls to projects and show them"))
+    cl.add_argument("file", help="calls file written by the skill")
+    cl.set_defaults(func=cmd_calls)
+
+    data_dir(sub.add_parser("regroup", help="map all calls again")).set_defaults(func=cmd_regroup)
 
     asg = data_dir(sub.add_parser("assign", help="put a call in a project and learn from it"))
     asg.add_argument("meeting_id")
