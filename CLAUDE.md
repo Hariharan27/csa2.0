@@ -88,13 +88,55 @@ Goal: from one Wispr transcript, give a simple client sentiment.
 
 Done when: the skill rates one real call, and every reason has a quote.
 
+### Step 3: Project setup and call tagging in the skill
+
+Goal: capture and group calls that have no Ideas2IT calendar invite (VDI, client-provided
+email, ad hoc link, in person). Setup is done by chatting with the skill, not in a sheet.
+Full user flow: one-pager "CSA 2.0: Call capture and grouping flow"
+(https://claude.ai/artifact/B6cUV3DbfSnwkBn6CiwoZ1).
+
+- **First-time check ("set up CSA"):** confirm the Wispr connector responds; remind the
+  PM of the Wispr settings (detect any call, start automatically, stop when the call
+  ends, consent notice on) and record their confirmation with the date (FR-SET-06).
+- **Project setup ("set up a new project"):** ask only for what is missing, in one round
+  (FR-SET-01). Store per project:
+  - code, name, client, stage, start date, quiet periods, PM, tech leads
+  - spoken names (what people say aloud for the project)
+  - Ideas2IT team: name, role, Ideas2IT email, **client-provided email**
+  - client team: name, role, email, type (main contact, decision maker, day-to-day, other)
+  - client email domains (never personal domains such as gmail.com)
+  - recurring calls: name, weekday, start time
+  - capture choice: this call only, always this series, or always this client
+- **Storage:** one JSON file per project under `data/projects/` (git-ignored: it holds
+  client names and emails). Validate on load. Field names follow the FRS Config, People
+  and Rules tabs so a later phase can sync them to the Google Sheet.
+- **"Starting now" tag:** the PM says e.g. "Starting the Sample Co sprint review now".
+  Claude shows the project's recurring calls, the PM picks one or "one-off", and Claude
+  saves project, series and time. It does **not** start a recording; the Wispr connector
+  has no record tool, so the PM presses record in Wispr.
+- **Speaker side order** (replaces the Phase 1 order): manual choice → project People
+  list, including client-provided emails → Wispr `relationship` → email domain.
+- **Grouping order**, first match wins; store the source and confidence on every call:
+  1. starting-now tag within 30 minutes of the call's start
+  2. `#code` in the PM's Wispr notes
+  3. project spoken name said by an Ideas2IT speaker in the first 3 minutes
+  4. calendar link: recurring series, or attendee domains from setup
+  5. learned rules from earlier PM answers (speakers, title, time slot)
+  6. similarity to the PM's calls in the last 8 weeks
+  7. nothing matches → **Other**
+- **Other:** captured anyway. Show Other calls first next time, with the top 2 guesses.
+  A PM answer adds a rule; never learn from unconfirmed guesses (FR-GRP-12).
+
+Done when: a VDI or no-invite test call, tagged with "starting now", lands in the right
+project and series, and an untagged unknown call lands in Other.
+
 ## Later phases (do not build yet)
 
 Build these only when asked, in roughly this order:
 
-1. Project setup and Google Sheet tracker (FR-SET, data tabs)
+1. Google Sheet tracker sync for setup and meetings (FRS data tabs)
 2. Hourly capture with scheduled tasks (FR-CAP)
-3. Grouping calls into projects and recurring calls (FR-GRP)
+3. Grouping by MoM and recurring-call detection without a calendar (FR-GRP-04, FR-GRP-09)
 4. Action items and carry-over (FR-ACT)
 5. Health check / doctor (FR-DOC)
 6. Weekly ratings with trends, Delivery skill, digest (FR-RAT, FR-DIG)
