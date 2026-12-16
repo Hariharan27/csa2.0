@@ -71,3 +71,12 @@ def test_cli_bad_input_exit_2(tmp_path, capsys):
 def test_transcript_text_not_logged(tmp_path, capsys):
     main(["-v", "capture", str(FIXTURES / "meeting_ready.json"), "--data-dir", str(tmp_path)])
     assert "login delay" not in capsys.readouterr().err
+
+
+def test_home_folder_holds_data_and_runs(tmp_path, monkeypatch):
+    from csa.config import load_settings
+    monkeypatch.setenv("CSA_HOME", str(tmp_path / "h"))
+    s = load_settings()
+    assert (s.data_dir, s.runs_dir) == (tmp_path / "h" / "data", tmp_path / "h" / "runs")
+    monkeypatch.setenv("CSA_DATA_DIR", str(tmp_path / "d"))
+    assert load_settings().data_dir == tmp_path / "d"

@@ -47,7 +47,8 @@ FIX = {
     "recordings": ("No call recorded yet. On your next call, check that Wispr shows it is "
                    "recording. If not, recheck the Notetaker settings or press record."),
     "projects": 'Say "set up a new project".',
-    "dm_check": "Ask your delivery manager to check the setup (python3 -m csa project check CODE --by EMAIL).",
+    "dm_check": ("Ask your delivery manager to review the project, then tell Claude "
+                 "\"<CODE> checked by <their email>\"."),
     "other": 'Say "what\'s in Other" to sort them.',
     "unknown": "Capture those calls again and tell Claude which speakers are client.",
 }

@@ -118,7 +118,7 @@ Full user flow: one-pager "CSA 2.0: Call capture and grouping flow"
   - client email domains (never personal domains such as gmail.com)
   - recurring calls: name, weekday, start time
   - capture choice: this call only, always this series, or always this client
-- **Storage:** one JSON file per project under `data/projects/` (git-ignored: it holds
+- **Storage:** one JSON file per project under `~/.csa/data/projects/` (outside the repo: it holds
   client names and emails). Validate on load. Field names follow the FRS Config, People
   and Rules tabs so a later phase can sync them to the Google Sheet.
 - **"Starting now" tag:** the PM says e.g. "Starting the Sample Co sprint review now".
@@ -168,8 +168,8 @@ Build these only when asked, in roughly this order:
 ## Project layout
 
 ```
-skills/csa-wispr-capture/SKILL.md  Claude calls Wispr tools, saves runs/raw/<id>.json
-skills/csa-call-sentiment/SKILL.md Claude finds signs + quotes, saves runs/findings/<id>.json
+skills/csa-wispr-capture/SKILL.md  Claude calls Wispr tools, saves ~/.csa/runs/raw/<id>.json
+skills/csa-call-sentiment/SKILL.md Claude finds signs + quotes, saves ~/.csa/runs/findings/<id>.json
 skills/csa-project-setup/SKILL.md  setup chat, "starting now" tags, sorting Other
 csa/models.py                      shared Meeting / Rating models (FRS tab field names)
 csa/sources/wispr.py               validate raw capture -> Meeting
@@ -186,7 +186,9 @@ csa/setup/readiness.py             setup check: connector, calendar, settings, p
 csa/pipeline.py                    capture and assign flows across the layers
 csa/store.py                       idempotent, atomic JSON store (data/<kind>/)
 csa/config.py                      all settings, env overridable (CSA_*)
-csa/__main__.py                    CLI: python3 -m csa capture | transcript | rate | project |
+bin/csa                            launcher: runs the CLI from any folder
+.claude-plugin/                    plugin.json + marketplace.json (plugin "csa")
+csa/__main__.py                    CLI: csa capture | transcript | rate | project |
                                    tag | other | assign | profile | status
 tests/                             pytest; fixtures use made-up data only
 ```
@@ -194,7 +196,17 @@ tests/                             pytest; fixtures use made-up data only
 Why the split: only Claude can call MCP tools, so the skill fetches and saves raw JSON,
 and Python does the validation and logic, where it can be tested.
 
-Run tests: `python3 -m pytest -q`. Python 3.10+, no runtime dependencies.
+Run tests: `python3 -m pytest -q`.
+
+## Plugin and data
+
+- Installed as a Claude Code plugin from the `ideas2it-csa` marketplace (this repo), so
+  the skills work in any folder. Skills call `<skill base dir>/../../bin/csa`.
+- All PM data lives in `~/.csa` (`data/` and `runs/`; override with `CSA_HOME`), never in
+  the repo or the plugin folder.
+- Installs are copies: after a change, bump the version in `csa/__init__.py`,
+  `pyproject.toml` and both `.claude-plugin/*.json` (a test checks they agree), then run
+  `claude plugin marketplace update ideas2it-csa` and `claude plugin update csa@ideas2it-csa`. Python 3.10+, no runtime dependencies.
 
 ## Git
 

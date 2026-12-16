@@ -16,7 +16,8 @@ Reads meetings from Wispr Flow and saves them as CSA meeting records. Phase 1, s
   `remove_meeting_from_folder`, `rename_folder`, `stop_adding_series_to_folder`).
 - Show times in the user's local time, never raw UTC.
 - Don't paste full transcripts into chat unless the user asks for one.
-- Run every command from the project root (the folder with `csa/`).
+- **`csa` below** is the CSA command: `"<this skill's base directory>/../../bin/csa"`
+  (use the full quoted path). It works from any folder. CSA keeps its files in `~/.csa`.
 
 ## Steps
 
@@ -52,7 +53,7 @@ say which one you picked.
 
 ### 5. Save the raw capture
 
-Write `runs/raw/<meeting_id>.json` with exactly this shape:
+Write `~/.csa/runs/raw/<meeting_id>.json` with exactly this shape:
 
 ```json
 {
@@ -66,7 +67,7 @@ Write `runs/raw/<meeting_id>.json` with exactly this shape:
 ### 6. Validate, save and report
 
 ```bash
-python3 -m csa capture runs/raw/<meeting_id>.json
+csa capture ~/.csa/runs/raw/<meeting_id>.json
 ```
 
 Add `--show-transcript` when the user wants the full transcript. Add

@@ -17,7 +17,8 @@ yourself; report the one `rate` prints.
   words, no "...", no paraphrase. The code rejects anything else.
 - Only report what the words show. No guessing about tone of voice (there is no audio).
 - Don't paste the full transcript into chat.
-- Run every command from the project root.
+- **`csa` below** is the CSA command: `"<this skill's base directory>/../../bin/csa"`
+  (use the full quoted path). It works from any folder. CSA keeps its files in `~/.csa`.
 
 ## Steps
 
@@ -29,7 +30,7 @@ first. You need its `meeting_id`.
 ### 2. Read the call
 
 ```bash
-python3 -m csa transcript <meeting_id>
+csa transcript <meeting_id>
 ```
 
 If it lists **Unknown side** speakers who say a lot, ask the user which are client and
@@ -72,7 +73,7 @@ empty list. Don't stretch a sign to fill the list.
 
 ### 4. Write the findings file
 
-Write `runs/findings/<meeting_id>.json`:
+Write `~/.csa/runs/findings/<meeting_id>.json`:
 
 ```json
 {
@@ -93,7 +94,7 @@ Write `runs/findings/<meeting_id>.json`:
 ### 5. Rate
 
 ```bash
-python3 -m csa rate <meeting_id> runs/findings/<meeting_id>.json
+csa rate <meeting_id> ~/.csa/runs/findings/<meeting_id>.json
 ```
 
 Add `--rated-by <user email>` when known.

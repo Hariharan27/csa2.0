@@ -16,7 +16,8 @@ email, ad hoc link, in person) be captured and grouped correctly.
   them anywhere else.
 - **Tagging does not start a recording.** The Wispr connector has no record tool. Always
   remind the PM to press record in Wispr if it did not start.
-- Run every command from the project root.
+- **`csa` below** is the CSA command: `"<this skill's base directory>/../../bin/csa"`
+  (use the full quoted path). It works from any folder. CSA keeps its files in `~/.csa`.
 
 ## A. Setup check ("set up CSA", "check my CSA setup", "is CSA ready?")
 
@@ -26,14 +27,14 @@ Like a usage screen: show the PM what is ready and guide them on what is missing
    - `search_meetings` with `limit: 1`, `sort: "start"`
    - `list_upcoming_meetings` with `window_hours: 24`
    If a tool is missing or fails, keep its response as `null` and put the message in `error`.
-2. Save the responses as they came back to `runs/setup/connector-check.json`:
+2. Save the responses as they came back to `~/.csa/runs/setup/connector-check.json`:
    `{"checked_at": "<now, ISO UTC>", "search_meetings": ..., "upcoming": ..., "error": null}`
-3. Run `python3 -m csa status` and show the checklist as it prints.
+3. Run `csa status` and show the checklist as it prints.
 4. Walk the PM through **What to do next**, one item at a time, in plain words:
    - Wispr connector not working: explain how to add it in Claude's connector settings.
    - Calendar not connected: ask them to connect it in the Wispr Flow app.
    - Notetaker settings: list the 4 settings, ask them to say yes when done, then run
-     `python3 -m csa profile confirm-wispr --email <their email>`.
+     `csa profile confirm-wispr --email <their email>`.
    - No calls recorded: tell them to check that Wispr records their next call.
    - No project: go to B.
 5. If **Next calls** lists a call with no client invite (VDI, client email, in person),
@@ -57,7 +58,7 @@ Like a usage screen: show the PM what is ready and guide them on what is missing
      **only calls I pick** (`all_client_calls`, `listed_series`, `manual`)
    - optional: does the PM have the client's calendar? are MoMs sent? any quiet periods
      (holiday freezes)?
-2. Write `runs/setup/<CODE>.json` in this shape:
+2. Write `~/.csa/runs/setup/<CODE>.json` in this shape:
 
 ```json
 {
@@ -85,27 +86,27 @@ Like a usage screen: show the PM what is ready and guide them on what is missing
 ```
 
    Times are local (the PM's time zone) unless a series gives `"tz"`.
-3. Run `python3 -m csa project save runs/setup/<CODE>.json`.
+3. Run `csa project save ~/.csa/runs/setup/<CODE>.json`.
    - "Project setup needs fixing": ask the user only about the listed problems, fix the
      file, save again.
    - Warnings about shared spoken names: tell the user that name won't be used to group
      calls, and suggest a more specific one.
 4. Tell the user it is saved and that the **delivery manager** should check it:
-   `python3 -m csa project check <CODE> --by <delivery manager email>`.
+   `csa project check <CODE> --by <delivery manager email>`.
 5. Suggest a 2-minute internal **test call**: tag it (C), record it in Wispr, saying the
    project name in the first line, then capture it with the **csa-wispr-capture** skill.
 
-**Changing a project:** `python3 -m csa project show <CODE> > runs/setup/<CODE>.json`,
+**Changing a project:** `csa project show <CODE> > ~/.csa/runs/setup/<CODE>.json`,
 edit only what the user asked, then save again.
 
 ## C. Tag a call that is starting now
 
 When the user says something like "starting the Sample Co sprint review now":
 
-1. Find the project code (`python3 -m csa project list` if unsure).
+1. Find the project code (`csa project list` if unsure).
 2. If they didn't name the recurring call, show the project's series and ask which, or
    "one-off". Don't ask if only one fits what they said.
-3. Run `python3 -m csa tag <CODE> --series <series_id>` (leave out `--series` for a
+3. Run `csa tag <CODE> --series <series_id>` (leave out `--series` for a
    one-off; add `--at "<YYYY-MM-DDTHH:MM>"` if the call started earlier, local time).
 4. Reply in two lines: what was tagged, and **"Press record in Wispr if it hasn't
    started."** Also suggest saying the project name in the opening line.
@@ -114,11 +115,11 @@ A call that starts within 30 minutes of the tag is grouped to it at capture time
 
 ## D. Sort calls in Other
 
-1. Run `python3 -m csa other`. Show each call: time, title, speakers, guesses.
+1. Run `csa other`. Show each call: time, title, speakers, guesses.
 2. Ask the user where each goes. Accept short replies such as "1 SAMP sprint review,
    2 internal". "Internal" or "skip" means leave it in Other.
 3. For each answer run:
-   `python3 -m csa assign <meeting_id> <CODE> [--series <series_id>] --by <their email>`
+   `csa assign <meeting_id> <CODE> [--series <series_id>] --by <their email>`
    If the call lists unknown speakers, ask which are client and add `--client "Name"` /
    `--internal "Name"` for each, so the skill learns them.
 4. Say how many calls were sorted and that similar calls will group themselves next time.

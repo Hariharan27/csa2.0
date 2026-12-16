@@ -1,0 +1,10 @@
+#!/bin/sh
+# CSA command line, runnable from any folder: csa <command> ...
+# Data lives in ~/.csa (override with CSA_HOME).
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PY="${CSA_PYTHON:-python3}"
+if ! "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+  echo "Error: CSA needs Python 3.10 or newer as '$PY' (set CSA_PYTHON to another python)." >&2
+  exit 2
+fi
+PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m csa "$@"

@@ -202,7 +202,7 @@ def cmd_project_save(args: argparse.Namespace) -> int:
           f"series: {len(project.series)}, capture: {project.capture.value}")
     if not project.setup_checked_on:
         print("  Not yet checked by the delivery manager "
-              f"(python3 -m csa project check {project.project_code} --by EMAIL).")
+              f"(csa project check {project.project_code} --by EMAIL).")
     return 0
 
 
@@ -298,11 +298,19 @@ def cmd_profile_show(args: argparse.Namespace) -> int:
 MARK = {"ok": "[ok]  ", "warn": "[warn]", "todo": "[todo]"}
 
 
+def cmd_where(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    print(f"data: {_data_dir(args)}")
+    print(f"runs: {settings.runs_dir}")
+    return 0
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     root = _data_dir(args)
     settings = load_settings()
     tz = ZoneInfo(settings.display_tz)
-    connector = readiness.load_connector_check(Path(args.connector))
+    connector = readiness.load_connector_check(
+        Path(args.connector) if args.connector else settings.runs_dir / "setup" / "connector-check.json")
     checks = readiness.run_checks(connector, ProfileStore(root).load(),
                                   ProjectStore(root, settings).load_all(),
                                   MeetingStore(root).load_all())
@@ -337,7 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     cap.add_argument("--internal", action="append", default=[], metavar="NAME",
                      help="treat this speaker as Ideas2IT (repeatable)")
     cap.add_argument("--show-transcript", action="store_true", help="print the full transcript")
-    cap.add_argument("--data-dir", help="where to save (default: CSA_DATA_DIR or ./data)")
+    cap.add_argument("--data-dir", help="where to save (default: ~/.csa/data)")
     cap.add_argument("--captured-by", help="email of the person running capture")
     cap.set_defaults(func=cmd_capture)
 
@@ -345,7 +353,7 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("meeting_id")
     tr.add_argument("--source", default="wispr")
     tr.add_argument("--client-only", action="store_true", help="print only client turns")
-    tr.add_argument("--data-dir", help="where meetings are saved (default: CSA_DATA_DIR or ./data)")
+    tr.add_argument("--data-dir", help="where meetings are saved (default: ~/.csa/data)")
     tr.set_defaults(func=cmd_transcript)
 
     rate = sub.add_parser("rate", help="check findings, rate one call, save the rating")
@@ -353,11 +361,11 @@ def build_parser() -> argparse.ArgumentParser:
     rate.add_argument("findings_file", help="findings JSON written by the skill")
     rate.add_argument("--source", default="wispr")
     rate.add_argument("--rated-by", help="email of the person running the rating")
-    rate.add_argument("--data-dir", help="where meetings are saved (default: CSA_DATA_DIR or ./data)")
+    rate.add_argument("--data-dir", help="where meetings are saved (default: ~/.csa/data)")
     rate.set_defaults(func=cmd_rate)
 
     def data_dir(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
-        p.add_argument("--data-dir", help="data folder (default: CSA_DATA_DIR or ./data)")
+        p.add_argument("--data-dir", help="data folder (default: ~/.csa/data)")
         return p
 
     proj = sub.add_parser("project", help="one-time project setup").add_subparsers(
@@ -403,9 +411,10 @@ def build_parser() -> argparse.ArgumentParser:
     data_dir(prof.add_parser("show", help="show your profile")).set_defaults(func=cmd_profile_show)
 
     st = data_dir(sub.add_parser("status", help="setup check: what is ready, what to fix"))
-    st.add_argument("--connector", default="runs/setup/connector-check.json",
-                    help="Wispr check file written by the setup skill")
+    st.add_argument("--connector", help="Wispr check file (default: <runs>/setup/connector-check.json)")
     st.set_defaults(func=cmd_status)
+
+    data_dir(sub.add_parser("where", help="show where CSA keeps its files")).set_defaults(func=cmd_where)
     return parser
 
 

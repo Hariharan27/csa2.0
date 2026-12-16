@@ -27,10 +27,20 @@ class Settings:
     processing_grace_minutes: int = field(
         default_factory=lambda: int(os.environ.get("CSA_PROCESSING_GRACE_MINUTES", "120"))
     )
-    # Where normalized meetings are written.
-    data_dir: Path = field(
-        default_factory=lambda: Path(os.environ.get("CSA_DATA_DIR", "data"))
-    )
+    # One home folder per PM, so the skills work from any folder. Holds data/ (projects,
+    # meetings, ratings, rules) and runs/ (files the skills write for the CLI).
+    home: Path = field(default_factory=lambda: Path(
+        os.environ.get("CSA_HOME", "~/.csa")).expanduser())
+    data_dir: Path = field(default=None)  # type: ignore[assignment]
+    runs_dir: Path = field(default=None)  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.data_dir is None:
+            object.__setattr__(self, "data_dir", Path(
+                os.environ.get("CSA_DATA_DIR") or self.home / "data").expanduser())
+        if self.runs_dir is None:
+            object.__setattr__(self, "runs_dir", Path(
+                os.environ.get("CSA_RUNS_DIR") or self.home / "runs").expanduser())
 
 
 # Free email providers. Never used as a client domain rule: they identify no company.
