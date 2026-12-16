@@ -48,12 +48,18 @@ def _now_iso() -> str:
 
 
 class JsonStore:
-    """Files under <root>/<kind>/. `stamp` is the field that keeps its first value."""
+    """Files under <root>/<kind>/.
 
-    def __init__(self, root: Path, kind: str, stamp: str, volatile: tuple[str, ...]):
+    `stamp` is a time field the store fills: with keep_first it keeps the first value
+    (captured_at, rated_at); otherwise it is set to now on every real change (updated_at).
+    """
+
+    def __init__(self, root: Path, kind: str, stamp: str, volatile: tuple[str, ...],
+                 keep_first: bool = True):
         self.dir = Path(root) / kind
         self.stamp = stamp
         self.volatile = volatile
+        self.keep_first = keep_first
 
     def path(self, source: str, record_id: str) -> Path:
         return self.dir / record_filename(source, record_id)
@@ -67,6 +73,17 @@ class JsonStore:
         except json.JSONDecodeError as exc:
             raise CSAError(f"Stored file is corrupt: {path} ({exc.msg})") from exc
 
+    def read_all(self) -> list[dict[str, Any]]:
+        if not self.dir.exists():
+            return []
+        out = []
+        for path in sorted(self.dir.glob("*.json")):
+            try:
+                out.append(json.loads(path.read_text(encoding="utf-8")))
+            except json.JSONDecodeError as exc:
+                raise CSAError(f"Stored file is corrupt: {path} ({exc.msg})") from exc
+        return out
+
     def save(self, source: str, record_id: str, record: _Record) -> SaveResult:
         path = self.path(source, record_id)
         new = record.to_dict()
@@ -76,7 +93,8 @@ class JsonStore:
             old_key = {k: v for k, v in old.items() if k not in self.volatile}
             if old_key == record.content_key():
                 return SaveResult.UNCHANGED
-            new[self.stamp] = old.get(self.stamp) or new.get(self.stamp)
+            new[self.stamp] = (old.get(self.stamp) or new.get(self.stamp)) if self.keep_first \
+                else _now_iso()
             result = SaveResult.UPDATED
         if not new.get(self.stamp):
             new[self.stamp] = _now_iso()
@@ -106,6 +124,18 @@ class MeetingStore:
 
     def save(self, meeting: Meeting) -> SaveResult:
         return self._store.save(meeting.source, meeting.meeting_id, meeting)
+
+    def load_all(self) -> list[Meeting]:
+        out = []
+        for data in self._store.read_all():
+            try:
+                out.append(Meeting.from_dict(data))
+            except (KeyError, TypeError, ValueError) as exc:
+                raise CSAError(f"Saved meeting {data.get('meeting_id')!r} is not valid: {exc}") from exc
+        return out
+
+    def exists(self, source: str, meeting_id: str) -> bool:
+        return self._store.path(source, meeting_id).exists()
 
     def load(self, source: str, meeting_id: str) -> Meeting:
         data = self._store.read(source, meeting_id)

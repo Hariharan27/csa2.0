@@ -35,7 +35,8 @@ class Participant:
     contact_id: str | None = None
     role: str | None = None        # self | organizer | attendee | speaker-only
     spoke: bool | None = None
-    side_source: str = "none"      # relationship | domain | override | none
+    side_source: str = "none"      # override | people_email | people_name | relationship | domain | none
+    relationship: str | None = None  # internal | external | None, as the source reported it
 
 
 @dataclass
@@ -60,10 +61,11 @@ class Meeting:
     turns: list[TranscriptTurn] = field(default_factory=list)
     participants: list[Participant] = field(default_factory=list)
     unknown_speakers: list[str] = field(default_factory=list)
+    side_overrides: dict[str, str] = field(default_factory=dict)  # name -> side, set by the PM
     share_link: str | None = None
     shared: bool = False
     owner_name: str | None = None
-    # Filled by later phases (FRS Meetings tab).
+    # Grouping (FRS Meetings tab). project_code None + group_source "none" = Other.
     project_code: str | None = None
     client: str | None = None
     series_id: str | None = None
@@ -71,6 +73,7 @@ class Meeting:
     mom_link: str | None = None
     group_source: str | None = None
     group_confidence: str | None = None
+    group_guesses: list[str] = field(default_factory=list)  # top project codes for Other
     captured_by: str | None = None
     captured_at: datetime | None = None
     schema_version: int = SCHEMA_VERSION
@@ -107,9 +110,9 @@ class Meeting:
             raise ValueError(f"unsupported meeting schema_version {data.get('schema_version')!r}")
         known = set(cls.__dataclass_fields__)
         values = {k: v for k, v in data.items() if k in known}
-        values["start_time"] = _parse_dt(data["start_time"])
-        values["end_time"] = _parse_dt(data["end_time"]) if data.get("end_time") else None
-        values["captured_at"] = _parse_dt(data["captured_at"]) if data.get("captured_at") else None
+        values["start_time"] = parse_dt(data["start_time"])
+        values["end_time"] = parse_dt(data["end_time"]) if data.get("end_time") else None
+        values["captured_at"] = parse_dt(data["captured_at"]) if data.get("captured_at") else None
         values["transcript_status"] = TranscriptStatus(data["transcript_status"])
         values["turns"] = [
             TranscriptTurn(speaker=t["speaker"], text=t["text"], side=Side(t["side"]),
@@ -186,7 +189,7 @@ class Rating:
         return data
 
 
-def _parse_dt(value: str) -> datetime:
+def parse_dt(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 

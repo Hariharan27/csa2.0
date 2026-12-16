@@ -1,0 +1,27 @@
+{
+  "project_code": "SAMP",
+  "name": "Sample Co portal",
+  "client": "Sample Co",
+  "stage": "build",
+  "start_date": "2026-10-01",
+  "pm": "priya@ideas2it.com",
+  "tech_leads": ["sam@ideas2it.com"],
+  "spoken_names": ["Sample Co", "the portal"],
+  "client_domains": ["sampleco.example"],
+  "ideas2it_team": [
+    {"name": "Priya Nair", "role": "PM", "email": "priya@ideas2it.com",
+     "client_provided_email": "priya.nair@sampleco.example"},
+    {"name": "Sam Rao", "role": "Tech lead", "email": "sam@ideas2it.com"}
+  ],
+  "client_team": [
+    {"name": "Dana Smith", "role": "Product owner", "email": "dana@sampleco.example", "type": "decision_maker"},
+    {"name": "Alex Lee", "role": "Engineer", "email": "alex@sampleco.example", "type": "day_to_day"}
+  ],
+  "series": [
+    {"name": "Sprint review", "weekday": "tue", "start_time": "11:00", "spoken_names": ["sprint review"]},
+    {"name": "Weekly status", "weekday": "fri", "start_time": "16:00"}
+  ],
+  "capture": "all_client_calls",
+  "calendar_access": false,
+  "mom_expected": true
+}

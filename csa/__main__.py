@@ -1,9 +1,15 @@
 """Command line entry point: python3 -m csa <command>.
 
 Commands
-    capture RAW_FILE                      validate a raw Wispr capture, save it, report.
-    transcript MEETING_ID                 print a saved meeting's turns with each side.
-    rate MEETING_ID FINDINGS_FILE         check findings, rate the call, save, report.
+    capture RAW_FILE                  validate a raw Wispr capture, group it, save, report.
+    transcript MEETING_ID             print a saved meeting's turns with each side.
+    rate MEETING_ID FINDINGS_FILE     check findings, rate the call, save, report.
+    project save|show|list|check      one-time project setup (FRS Config + People).
+    tag CODE [--series ID]            "starting now": the next call belongs to CODE.
+    other                             list calls that matched no project, with guesses.
+    assign MEETING_ID CODE            put a call in a project; learn rules from it.
+    profile confirm-wispr|show        record that Wispr settings are done (FR-SET-06).
+    status                            what is set up and what needs attention.
 
 Exit codes: 0 ok, 2 bad input or source data, 1 unexpected error.
 """
@@ -11,15 +17,21 @@ Exit codes: 0 ok, 2 bad input or source data, 1 unexpected error.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from csa import pipeline
 from csa.analysis import sentiment
+from csa.analysis.grouping import GroupResult
 from csa.config import load_settings
 from csa.errors import CSAError
 from csa.models import Meeting, Rating, Side, TranscriptStatus
+from csa.setup.project import ProjectStore, validate_project
+from csa.setup.tags import ProfileStore, TagStore, make_tag
 from csa.sources import wispr
 from csa.sources import wispr_fields
 from csa.store import MeetingStore, RatingStore
@@ -27,7 +39,23 @@ from csa.store import MeetingStore, RatingStore
 log = logging.getLogger("csa")
 
 
-def _report(meeting: Meeting, tz: ZoneInfo, saved: str, show_transcript: bool) -> str:
+def _group_line(meeting: Meeting, result: GroupResult | None) -> list[str]:
+    if meeting.project_code:
+        series = f" / {meeting.series_name}" if meeting.series_name else ""
+        how = "sorted by the PM, kept" if result is None else \
+            f"by {meeting.group_source}, {meeting.group_confidence} confidence"
+        lines = [f"Project:     {meeting.project_code}{series} ({how})"]
+    else:
+        guesses = ", ".join(meeting.group_guesses) or "none"
+        lines = [f"Project:     Other (no match; guesses: {guesses})",
+                 "             Sort it with: python3 -m csa assign <meeting_id> <CODE>"]
+    if result and result.skipped:
+        lines.append("Ambiguous:   " + "; ".join(result.skipped))
+    return lines
+
+
+def _report(meeting: Meeting, tz: ZoneInfo, saved: str, show_transcript: bool,
+            group_lines: list[str] = ()) -> str:
     start = meeting.start_time.astimezone(tz)
     end = meeting.end_time.astimezone(tz).strftime("%H:%M") if meeting.end_time else "?"
     lines = [
@@ -36,6 +64,7 @@ def _report(meeting: Meeting, tz: ZoneInfo, saved: str, show_transcript: bool) -
         f"Meeting id:  {meeting.meeting_id}",
         f"Transcript:  {meeting.transcript_status.value}",
         f"Saved:       {saved}",
+        *group_lines,
     ]
     if meeting.shared:
         lines.append(f"Shared by:   {meeting.owner_name or 'someone else'} (their notes, not yours)")
@@ -83,20 +112,17 @@ def cmd_capture(args: argparse.Namespace) -> int:
     overrides.update({name: Side.IDEAS2IT for name in args.internal})
 
     raw = wispr.load_raw(Path(args.raw_file))
-    meeting = wispr.parse_meeting(raw, settings, overrides)
-    if args.captured_by:
-        meeting.captured_by = args.captured_by
-
-    store = MeetingStore(Path(args.data_dir) if args.data_dir else settings.data_dir)
-    result = store.save(meeting)
-    saved = f"{result.value} -> {store.path_for(meeting)}"
-    log.info("capture meeting_id=%s status=%s result=%s", meeting.meeting_id,
-             meeting.transcript_status.value, result.value)
+    out = pipeline.capture(raw, settings, _data_dir(args), overrides, args.captured_by)
+    meeting = out.meeting
+    log.info("capture meeting_id=%s status=%s result=%s project=%s", meeting.meeting_id,
+             meeting.transcript_status.value, out.saved.value, meeting.project_code or "other")
 
     if not wispr_fields.VERIFIED:
         print("Note: Wispr field names not yet verified against a real response "
               "(csa/sources/wispr_fields.py).", file=sys.stderr)
-    print(_report(meeting, ZoneInfo(settings.display_tz), saved, args.show_transcript))
+    saved = f"{out.saved.value} -> {MeetingStore(_data_dir(args)).path_for(meeting)}"
+    print(_report(meeting, ZoneInfo(settings.display_tz), saved, args.show_transcript,
+                  _group_line(meeting, out.group)))
     return 0
 
 
@@ -153,6 +179,149 @@ def cmd_rate(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------- setup ----------
+
+def cmd_project_save(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    store = ProjectStore(_data_dir(args), settings)
+    try:
+        data = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise CSAError(f"Project file not found: {args.file}") from exc
+    except json.JSONDecodeError as exc:
+        raise CSAError(f"Project file is not valid JSON: {args.file} ({exc.msg})") from exc
+    project, problems, warnings = validate_project(data, settings, store.load_all())
+    for w in warnings:
+        print(f"Warning: {w}", file=sys.stderr)
+    if project is None:
+        raise CSAError("Project setup needs fixing:\n- " + "\n- ".join(problems))
+    result = store.save(project)
+    print(f"Project {project.project_code} ({project.name}, {project.client}): {result.value}")
+    print(f"  Ideas2IT team: {len(project.ideas2it_team)}, client team: {len(project.client_team)}, "
+          f"series: {len(project.series)}, capture: {project.capture.value}")
+    if not project.setup_checked_on:
+        print("  Not yet checked by the delivery manager "
+              f"(python3 -m csa project check {project.project_code} --by EMAIL).")
+    return 0
+
+
+def cmd_project_show(args: argparse.Namespace) -> int:
+    project = ProjectStore(_data_dir(args), load_settings()).load(args.code)
+    print(json.dumps(project.to_dict(), indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_project_list(args: argparse.Namespace) -> int:
+    projects = ProjectStore(_data_dir(args), load_settings()).load_all()
+    if not projects:
+        print("No projects set up yet.")
+    for p in projects:
+        checked = f"checked {p.setup_checked_on}" if p.setup_checked_on else "NOT checked"
+        series = ", ".join(f"{s.series_id} ({s.weekday} {s.start_time})" for s in p.series) or "no series"
+        print(f"{p.project_code:<10} {p.name} | {p.client} | {checked} | {series}")
+    return 0
+
+
+def cmd_project_check(args: argparse.Namespace) -> int:
+    project = ProjectStore(_data_dir(args), load_settings()).mark_checked(args.code, args.by)
+    print(f"Project {project.project_code} setup checked by {project.setup_checked_by} "
+          f"on {project.setup_checked_on}.")
+    return 0
+
+
+def cmd_tag(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    root = _data_dir(args)
+    project = ProjectStore(root, settings).load(args.code)
+    if args.at:
+        at = datetime.fromisoformat(args.at.replace("Z", "+00:00"))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=ZoneInfo(settings.display_tz))
+    else:
+        at = datetime.now(timezone.utc)
+    tag = make_tag(project, args.series, at, args.by)
+    result = TagStore(root).save(tag)
+    local = tag.started_at.astimezone(ZoneInfo(settings.display_tz))
+    what = tag.series_name or "one-off call"
+    print(f"Tagged: {project.project_code} / {what} at {local:%a %d %b %H:%M} ({result.value}).")
+    print("A Wispr call starting within 30 minutes of this time will be grouped here.")
+    print("This does not start recording: press record in Wispr if it has not started.")
+    return 0
+
+
+def cmd_other(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    tz = ZoneInfo(settings.display_tz)
+    others = sorted((m for m in MeetingStore(_data_dir(args)).load_all() if not m.project_code),
+                    key=lambda m: m.start_time, reverse=True)
+    if not others:
+        print("No calls in Other.")
+    for i, m in enumerate(others, start=1):
+        guesses = ", ".join(m.group_guesses) or "no guess"
+        speakers = ", ".join(sorted({t.speaker for t in m.turns if t.side is not Side.IDEAS2IT})) or "-"
+        print(f"{i}. {m.start_time.astimezone(tz):%a %d %b %H:%M} | {m.title} | id {m.meeting_id}")
+        print(f"   guesses: {guesses} | client/unknown speakers: {speakers}")
+    return 0
+
+
+def cmd_assign(args: argparse.Namespace) -> int:
+    overrides = {name: Side.CLIENT for name in args.client}
+    overrides.update({name: Side.IDEAS2IT for name in args.internal})
+    out = pipeline.assign(args.source, args.meeting_id, args.code, args.series, args.by,
+                          load_settings(), _data_dir(args), overrides)
+    m = out.meeting
+    series = f" / {m.series_name}" if m.series_name else ""
+    print(f"Call {m.meeting_id} ({m.title}) is now in {m.project_code}{series}.")
+    print(f"Learned {out.new_rules} new rule(s) for grouping calls like this.")
+    if m.unknown_speakers:
+        print("Unknown side for: " + ", ".join(m.unknown_speakers))
+    return 0
+
+
+def cmd_profile_confirm(args: argparse.Namespace) -> int:
+    profile = ProfileStore(_data_dir(args)).confirm_wispr(args.email)
+    print(f"Wispr settings confirmed by {profile.email} on {profile.wispr_settings_confirmed_on}.")
+    return 0
+
+
+def cmd_profile_show(args: argparse.Namespace) -> int:
+    profile = ProfileStore(_data_dir(args)).load()
+    if profile is None:
+        print("No profile yet. Run: python3 -m csa profile confirm-wispr --email EMAIL")
+    else:
+        print(f"{profile.email}: Wispr settings confirmed on "
+              f"{profile.wispr_settings_confirmed_on or 'never'}")
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    root = _data_dir(args)
+    settings = load_settings()
+    profile = ProfileStore(root).load()
+    projects = ProjectStore(root, settings).load_all()
+    meetings = MeetingStore(root).load_all()
+    todo: list[str] = []
+    confirmed = profile.wispr_settings_confirmed_on if profile else None
+    print(f"Wispr settings: {'confirmed ' + confirmed if confirmed else 'not confirmed'}")
+    if not confirmed:
+        todo.append("confirm the Wispr Notetaker settings")
+    print(f"Projects: {len(projects)}")
+    for p in projects:
+        if not p.setup_checked_on:
+            todo.append(f"delivery manager to check project {p.project_code}")
+    if not projects:
+        todo.append("set up your first project")
+    other = [m for m in meetings if not m.project_code]
+    unknown = [m for m in meetings if m.unknown_speakers]
+    print(f"Calls captured: {len(meetings)} (in Other: {len(other)}, with unknown speakers: {len(unknown)})")
+    if other:
+        todo.append(f"sort {len(other)} call(s) in Other")
+    if unknown:
+        todo.append(f"set client/Ideas2IT for unknown speakers in {len(unknown)} call(s)")
+    print("To do: " + ("; ".join(todo) if todo else "nothing"))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="csa", description="CSA 2.0 tools")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging to stderr")
@@ -183,6 +352,55 @@ def build_parser() -> argparse.ArgumentParser:
     rate.add_argument("--rated-by", help="email of the person running the rating")
     rate.add_argument("--data-dir", help="where meetings are saved (default: CSA_DATA_DIR or ./data)")
     rate.set_defaults(func=cmd_rate)
+
+    def data_dir(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
+        p.add_argument("--data-dir", help="data folder (default: CSA_DATA_DIR or ./data)")
+        return p
+
+    proj = sub.add_parser("project", help="one-time project setup").add_subparsers(
+        dest="project_command", required=True)
+    ps = data_dir(proj.add_parser("save", help="validate a project file and save it"))
+    ps.add_argument("file")
+    ps.set_defaults(func=cmd_project_save)
+    pv = data_dir(proj.add_parser("show", help="print a project as JSON"))
+    pv.add_argument("code")
+    pv.set_defaults(func=cmd_project_show)
+    data_dir(proj.add_parser("list", help="list projects")).set_defaults(func=cmd_project_list)
+    pc = data_dir(proj.add_parser("check", help="delivery manager marks setup as checked"))
+    pc.add_argument("code")
+    pc.add_argument("--by", required=True, help="delivery manager's email")
+    pc.set_defaults(func=cmd_project_check)
+
+    tag = data_dir(sub.add_parser("tag", help='"starting now": tag the next call to a project'))
+    tag.add_argument("code")
+    tag.add_argument("--series", help="series id; omit for a one-off call")
+    tag.add_argument("--at", help="start time, ISO (default now; local time if no zone)")
+    tag.add_argument("--by", help="email of the PM")
+    tag.set_defaults(func=cmd_tag)
+
+    data_dir(sub.add_parser("other", help="calls that matched no project")).set_defaults(func=cmd_other)
+
+    asg = data_dir(sub.add_parser("assign", help="put a call in a project and learn from it"))
+    asg.add_argument("meeting_id")
+    asg.add_argument("code")
+    asg.add_argument("--series", help="series id")
+    asg.add_argument("--source", default="wispr")
+    asg.add_argument("--by", help="email of the PM")
+    asg.add_argument("--client", action="append", default=[], metavar="NAME",
+                     help="this speaker is client (repeatable)")
+    asg.add_argument("--internal", action="append", default=[], metavar="NAME",
+                     help="this speaker is Ideas2IT (repeatable)")
+    asg.set_defaults(func=cmd_assign)
+
+    prof = sub.add_parser("profile", help="your CSA profile").add_subparsers(
+        dest="profile_command", required=True)
+    pcw = data_dir(prof.add_parser("confirm-wispr", help="record that Wispr settings are done"))
+    pcw.add_argument("--email", required=True)
+    pcw.set_defaults(func=cmd_profile_confirm)
+    data_dir(prof.add_parser("show", help="show your profile")).set_defaults(func=cmd_profile_show)
+
+    data_dir(sub.add_parser("status", help="what is set up and what needs attention")).set_defaults(
+        func=cmd_status)
     return parser
 
 

@@ -139,7 +139,8 @@ Full user flow: one-pager "CSA 2.0: Call capture and grouping flow"
   A PM answer adds a rule; never learn from unconfirmed guesses (FR-GRP-12).
 
 Done when: a VDI or no-invite test call, tagged with "starting now", lands in the right
-project and series, and an untagged unknown call lands in Other.
+project and series, and an untagged unknown call lands in Other. Built and tested on
+sample data; real-call run pending.
 
 ## Later phases (do not build yet)
 
@@ -169,15 +170,23 @@ Build these only when asked, in roughly this order:
 ```
 skills/csa-wispr-capture/SKILL.md  Claude calls Wispr tools, saves runs/raw/<id>.json
 skills/csa-call-sentiment/SKILL.md Claude finds signs + quotes, saves runs/findings/<id>.json
+skills/csa-project-setup/SKILL.md  setup chat, "starting now" tags, sorting Other
 csa/models.py                      shared Meeting / Rating models (FRS tab field names)
 csa/sources/wispr.py               validate raw capture -> Meeting
 csa/sources/wispr_fields.py        the only place with Wispr key names
 csa/sources/transcript.py          "Speaker: text" parser (source neutral)
 csa/analysis/rules.py              signs, thresholds, level and confidence rules
 csa/analysis/sentiment.py          validate findings + quotes -> Rating
-csa/store.py                       idempotent, atomic JSON store (data/meetings, data/ratings)
+csa/analysis/sides.py              client vs Ideas2IT order (override, People, Wispr, domain)
+csa/analysis/grouping.py           project + series grouping order, Other with guesses
+csa/analysis/learning.py           rules learned from PM answers (data/rules)
+csa/setup/project.py               project setup model, validation, store (data/projects)
+csa/setup/tags.py                  "starting now" tags and PM profile (data/tags, data/profile)
+csa/pipeline.py                    capture and assign flows across the layers
+csa/store.py                       idempotent, atomic JSON store (data/<kind>/)
 csa/config.py                      all settings, env overridable (CSA_*)
-csa/__main__.py                    CLI: python3 -m csa capture | transcript | rate
+csa/__main__.py                    CLI: python3 -m csa capture | transcript | rate | project |
+                                   tag | other | assign | profile | status
 tests/                             pytest; fixtures use made-up data only
 ```
 

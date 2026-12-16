@@ -33,5 +33,13 @@ class Settings:
     )
 
 
+# Free email providers. Never used as a client domain rule: they identify no company.
+PERSONAL_EMAIL_DOMAINS = frozenset({
+    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+    "yahoo.com", "yahoo.co.in", "icloud.com", "me.com", "aol.com", "proton.me",
+    "protonmail.com", "zoho.com", "rediffmail.com", "gmx.com",
+})
+
+
 def load_settings() -> Settings:
     return Settings()

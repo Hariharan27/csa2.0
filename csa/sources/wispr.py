@@ -17,16 +17,16 @@ Raw capture file contract (written by the csa-wispr-capture skill):
 from __future__ import annotations
 
 import json
-import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
+from csa.analysis.sides import SideHints, resolve_sides
 from csa.config import Settings
 from csa.errors import RawInputError, SourceSchemaError
 from csa.models import Meeting, Participant, Side, TranscriptStatus
 from csa.sources import wispr_fields as F
-from csa.sources.transcript import parse_turns, speakers_in_order
+from csa.sources.transcript import parse_turns
 
 SOURCE = "wispr"
 
@@ -82,27 +82,10 @@ def _parse_time(value: Any, field_name: str, meeting_id: str | None) -> datetime
     return parsed.astimezone(timezone.utc)
 
 
-def _norm_name(name: str) -> str:
-    return " ".join(re.sub(r"[^\w\s'-]", " ", name).split()).casefold()
+# ---------- participants ----------
 
-
-# ---------- participants and sides ----------
-
-def _side_from_emails(emails: list[str], settings: Settings) -> Side | None:
-    domains = {e.rsplit("@", 1)[-1].lower() for e in emails if "@" in e}
-    if not domains:
-        return None
-    if domains & set(settings.internal_domains):
-        return Side.IDEAS2IT
-    return Side.CLIENT
-
-
-def _parse_participants(
-    raw: dict[str, Any] | None,
-    settings: Settings,
-    overrides: Mapping[str, Side],
-    meeting_id: str,
-) -> list[Participant]:
+def _parse_participants(raw: dict[str, Any] | None, meeting_id: str) -> list[Participant]:
+    """Participants as Wispr reports them. Sides are set later by resolve_sides."""
     if not raw:
         return []
     rows = _get(raw, F.PARTICIPANTS_RESPONSE["participants"])
@@ -117,42 +100,20 @@ def _parse_participants(
         if not isinstance(name, str) or not name.strip():
             continue  # nameless rows (rooms, bots) cannot be matched to speech
         emails = [e for e in (_get(row, F.PARTICIPANT["emails"], []) or []) if isinstance(e, str)]
-        relationship = str(_get(row, F.PARTICIPANT["relationship"], "") or "").lower()
-
-        side, source = Side.UNKNOWN, "none"
-        if _norm_name(name) in overrides:
-            side, source = overrides[_norm_name(name)], "override"
-        elif relationship in F.RELATIONSHIP_INTERNAL:
-            side, source = Side.IDEAS2IT, "relationship"
-        elif relationship in F.RELATIONSHIP_EXTERNAL:
-            side, source = Side.CLIENT, "relationship"
-        elif (by_domain := _side_from_emails(emails, settings)) is not None:
-            side, source = by_domain, "domain"
-
+        rel = str(_get(row, F.PARTICIPANT["relationship"], "") or "").lower()
+        relationship = ("internal" if rel in F.RELATIONSHIP_INTERNAL
+                        else "external" if rel in F.RELATIONSHIP_EXTERNAL else None)
         spoke = _get(row, F.PARTICIPANT["spoke"])
-        people.append(
-            Participant(
-                name=name.strip(),
-                side=side,
-                emails=emails,
-                contact_id=_get(row, F.PARTICIPANT["contact_id"]),
-                role=_get(row, F.PARTICIPANT["role"]),
-                spoke=spoke if isinstance(spoke, bool) else None,
-                side_source=source,
-            )
-        )
+        people.append(Participant(
+            name=name.strip(),
+            side=Side.UNKNOWN,
+            emails=emails,
+            contact_id=_get(row, F.PARTICIPANT["contact_id"]),
+            role=_get(row, F.PARTICIPANT["role"]),
+            spoke=spoke if isinstance(spoke, bool) else None,
+            relationship=relationship,
+        ))
     return people
-
-
-def _match_speaker(speaker: str, people: list[Participant]) -> Participant | None:
-    """Exact name match, else a unique first-name match ("Kalpana" -> "Kalpana R")."""
-    key = _norm_name(speaker)
-    for person in people:
-        if _norm_name(person.name) == key:
-            return person
-    first = key.split(" ")[0] if key else ""
-    candidates = [p for p in people if _norm_name(p.name).split(" ")[0] == first]
-    return candidates[0] if len(candidates) == 1 else None
 
 
 # ---------- meeting ----------
@@ -162,12 +123,13 @@ def parse_meeting(
     settings: Settings,
     overrides: Mapping[str, Side] | None = None,
     now: datetime | None = None,
+    hints: SideHints | None = None,
 ) -> Meeting:
-    """Validate a raw capture and build a Meeting.
+    """Validate a raw capture and build a Meeting with every speaker's side resolved.
 
-    overrides maps a person's name (any case) to a Side; it wins over Wispr's data.
+    overrides maps a person's name to a Side (the PM's choice; kept on the meeting).
+    hints carries the project People lists (see csa.analysis.sides).
     """
-    overrides = {_norm_name(k): v for k, v in (overrides or {}).items()}
     now = now or datetime.now(timezone.utc)
     record = _unwrap(raw["meeting"], "meeting")
 
@@ -198,28 +160,13 @@ def parse_meeting(
 
     owner = _get(record, F.MEETING["owner"])
     shared = bool(_get(record, F.MEETING["shared"], False))
-    people = _parse_participants(raw.get("participants"), settings, overrides, meeting_id)
-
+    people = _parse_participants(raw.get("participants"), meeting_id)
     turns = parse_turns(transcript_text) if transcript_text else []
-    unknown: list[str] = []
-    for speaker in speakers_in_order(turns):
-        person = _match_speaker(speaker, people)
-        if _norm_name(speaker) in overrides:
-            side = overrides[_norm_name(speaker)]
-        elif person is not None:
-            side = person.side
-        else:
-            side = Side.UNKNOWN
-        if side is Side.UNKNOWN:
-            unknown.append(speaker)
-        for turn in turns:
-            if turn.speaker == speaker:
-                turn.side = side
 
     fetched_at = raw.get("fetched_at")
     captured_at = _parse_time(fetched_at, "fetched_at", meeting_id) if fetched_at else None
 
-    return Meeting(
+    meeting = Meeting(
         meeting_id=meeting_id,
         source=SOURCE,
         title=str(_get(record, F.MEETING["title"], "") or "(untitled)").strip(),
@@ -231,9 +178,11 @@ def parse_meeting(
         transcript_text=transcript_text,
         turns=turns,
         participants=people,
-        unknown_speakers=unknown,
+        side_overrides={name: side.value for name, side in (overrides or {}).items()},
         share_link=_get(record, F.MEETING["share_link"]),
         shared=shared,
         owner_name=_get(owner, F.OWNER["name"]) if isinstance(owner, dict) else None,
         captured_at=captured_at,
     )
+    resolve_sides(meeting, settings, hints)
+    return meeting

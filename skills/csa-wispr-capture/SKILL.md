@@ -77,8 +77,16 @@ Add `--show-transcript` when the user wants the full transcript. Add
 - "Unknown side for: ...": ask the user which of those people are client and which are
   Ideas2IT, then re-run with `--client "Name"` / `--internal "Name"` for each.
 - "still processing": tell the user to try again later.
+- "Project: Other": no setup, tag or rule matched. Offer to sort it now (the
+  **csa-project-setup** skill, part D). If no project is set up yet, offer to set one up.
+- "Ambiguous": a signal matched two projects. Mention it; the PM may want more specific
+  spoken names in setup.
+
+Speakers are marked client or Ideas2IT from the project's People list first (including
+client-provided emails), then from Wispr. A call the PM already sorted keeps its project.
 
 ### 7. Tell the user
 
-Give the report in a few lines: meeting, time, transcript status, speakers by side,
-and anything unknown. Mention the saved file path.
+Give the report in a few lines: meeting, time, project and recurring call (and how it
+was grouped), transcript status, speakers by side, and anything unknown or in Other.
+Mention the saved file path.
