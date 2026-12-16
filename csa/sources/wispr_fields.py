@@ -1,0 +1,44 @@
+"""Field names in Wispr Flow connector responses.
+
+The only place that knows Wispr's key names. If Wispr renames a field, change it here.
+
+VERIFIED is False until the names below are checked against a real get_meeting,
+search_meetings and get_meeting_participants_enriched response. Until then each
+logical field lists the names the connector's documentation implies, first match wins.
+Once verified, cut each tuple down to the one real name and set VERIFIED = True.
+"""
+
+VERIFIED = False
+
+MEETING = {
+    "meeting_id": ("id", "meeting_id"),
+    "title": ("title", "name"),
+    "start": ("start", "start_time", "started_at", "start_at"),
+    "end": ("end", "end_time", "ended_at", "end_at"),
+    "summary": ("summary",),
+    "content": ("content", "notes"),
+    "has_transcript": ("has_transcript",),
+    "share_link": ("share_link",),
+    "shared": ("shared",),
+    "owner": ("owner",),
+}
+
+OWNER = {"name": ("name",)}
+
+PARTICIPANTS_RESPONSE = {
+    "participants": ("participants",),
+    "user": ("user",),
+}
+
+PARTICIPANT = {
+    "name": ("name", "display_name"),
+    "contact_id": ("contact_id",),
+    "emails": ("emails",),
+    "spoke": ("spoke", "spoke_in_meeting", "has_spoken"),
+    "role": ("role",),
+    "relationship": ("relationship",),
+}
+
+# Wispr relationship values (documented): self | colleague | external | unknown.
+RELATIONSHIP_INTERNAL = frozenset({"self", "colleague"})
+RELATIONSHIP_EXTERNAL = frozenset({"external"})

@@ -1,0 +1,23 @@
+{
+  "meeting": {
+    "id": "mtg_test_001",
+    "title": "Weekly sync - Sample Co",
+    "start": "2026-12-15T05:30:00Z",
+    "end": "2026-12-15T06:00:00Z",
+    "summary": "Sprint review. Client raised the login delay again.",
+    "content": "## Notes\n- Login delay\n- Next release on 22 Dec",
+    "has_transcript": true,
+    "shared": false,
+    "share_link": "https://example.invalid/notes/mtg_test_001"
+  },
+  "transcript": "[00:00:05] Priya Nair: Thanks for joining. This is the Sample Co weekly sync.\n[00:00:20] Dana Smith: Thanks. Before we start, the login delay is back again.\nWe raised this two weeks ago.\n[00:01:02] Priya Nair: Understood. We will share a fix plan by Friday at 10:30.\n[00:01:40] Dana Smith: Okay. Please copy Alex on it.\n[00:02:00] Sam: I can take the test run.",
+  "participants": {
+    "user": {"name": "Priya Nair", "email": "priya@ideas2it.com", "domain": "ideas2it.com"},
+    "participants": [
+      {"name": "Priya Nair", "contact_id": "c1", "emails": ["priya@ideas2it.com"], "spoke": true, "role": "self", "relationship": "self"},
+      {"name": "Dana Smith", "contact_id": "c2", "emails": ["dana@sampleco.example"], "spoke": true, "role": "attendee", "relationship": "external"},
+      {"name": "Alex Lee", "contact_id": "c3", "emails": ["alex@sampleco.example"], "spoke": false, "role": "attendee", "relationship": "unknown"}
+    ]
+  },
+  "fetched_at": "2026-12-15T07:00:00Z"
+}
