@@ -130,5 +130,11 @@ and Python does the validation and logic, where it can be tested.
 
 Run tests: `python3 -m pytest -q`. Python 3.10+, no runtime dependencies.
 
+## Git
+
+- Never add a `Co-Authored-By: Claude` line (or any Claude credit) to commits or PRs.
+- Keep commit messages short, one line, in the style of the existing history.
+- Never commit `data/` or `runs/`; they hold meeting data.
+
 Skills follow the normal Claude skill format: a folder with `SKILL.md` (name,
 description, steps). Keep `SKILL.md` short and in plain words.
