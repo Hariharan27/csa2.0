@@ -5,24 +5,28 @@ The CLI calls these; each returns what it did so the caller can report it.
 Every call has an entry in the call index (csa.calls). A fully captured call also has a
 meeting record; the two always carry the same grouping. A call the PM sorted by hand
 (group_source "pm") is never re-mapped by anything here.
+
+A capture asked for while Wispr is still processing is marked pending in the index; the
+next call listing shows it as ready once Wispr has the transcript. The first capture of a
+call in a project asks the PM's capture choice unless the project already covers it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
 from csa.analysis import grouping
-from csa.analysis.grouping import GroupResult
+from csa.analysis.grouping import GroupResult, SeriesMate
 from csa.analysis.learning import Rule, RuleStore, rules_from_assignment
 from csa.analysis.sides import SideHints, resolve_sides
-from csa.calls import Attendee, CallEntry, CallIndex, copy_group
+from csa.calls import Attendee, CallEntry, CallIndex, copy_capture_state, copy_group
 from csa.config import Settings
 from csa.errors import CSAError
-from csa.models import Meeting, Side
-from csa.setup.project import Project, ProjectStore
+from csa.models import Meeting, Side, TranscriptStatus
+from csa.setup.project import Capture, Project, ProjectStore, series_from_call
 from csa.setup.tags import Tag, TagStore
 from csa.sources import wispr
 from csa.store import MeetingStore, SaveResult
@@ -65,6 +69,17 @@ def is_pm_sorted(record: Any, ctx: Context) -> bool:
     return record.group_source == "pm" and record.project_code in ctx.by_code
 
 
+def _mates(meeting: Meeting, ctx: Context) -> list[SeriesMate]:
+    """Where the other calls of this call's calendar series are grouped now."""
+    out = []
+    for mate_id in meeting.series_meeting_ids:
+        entry = ctx.index.get(meeting.source, mate_id)
+        if entry is not None and entry.project_code:
+            out.append(SeriesMate(entry.project_code, entry.series_id, entry.group_source,
+                                  entry.group_confidence))
+    return out
+
+
 def _map(meeting: Meeting, ctx: Context) -> GroupResult | None:
     """Resolve sides and group, in place. None when the PM's choice was kept."""
     if is_pm_sorted(meeting, ctx):
@@ -72,7 +87,7 @@ def _map(meeting: Meeting, ctx: Context) -> GroupResult | None:
         return None
     resolve_sides(meeting, ctx.settings, ctx.hints())
     result = grouping.group(meeting, ctx.projects, ctx.tags, ctx.rules, ctx.past,
-                            ctx.settings.display_tz)
+                            ctx.settings.display_tz, _mates(meeting, ctx))
     grouping.apply(meeting, result, ctx.by_code)
     resolve_sides(meeting, ctx.settings, ctx.hints(meeting.project_code))
     return result
@@ -111,11 +126,20 @@ def _store(meeting: Meeting, entry: CallEntry, ctx: Context) -> None:
 
 # ---------- capture (full call with transcript) ----------
 
+def needs_capture_choice(entry: CallEntry, project: Project | None) -> bool:
+    """Ask "once, always this series, or always this client?" for this call?"""
+    if project is None or entry.capture_choice or project.capture is Capture.ALL_CLIENT_CALLS:
+        return False
+    series = project.series_by_id(entry.series_id) if entry.series_id else None
+    return not (series and (series.always_capture or project.capture is Capture.LISTED_SERIES))
+
+
 @dataclass
 class CaptureOutcome:
     meeting: Meeting
     saved: SaveResult
     group: GroupResult | None    # None when the PM's earlier choice was kept
+    ask_choice: bool = False     # first capture of a call the project does not cover yet
 
 
 def capture(raw: dict[str, Any], settings: Settings, root: Path,
@@ -136,8 +160,14 @@ def capture(raw: dict[str, Any], settings: Settings, root: Path,
 
     result = _map(meeting, ctx)
     saved = ctx.meetings.save(meeting)
-    ctx.index.save(CallEntry.from_meeting(meeting))
-    return CaptureOutcome(meeting, saved, result)
+    entry = CallEntry.from_meeting(meeting)
+    if (indexed := ctx.index.get(meeting.source, meeting.meeting_id)) is not None:
+        copy_capture_state(indexed, entry)
+    entry.capture_pending = meeting.transcript_status is TranscriptStatus.PROCESSING
+    ctx.index.save(entry)
+    ask = (meeting.transcript_status is TranscriptStatus.READY
+           and needs_capture_choice(entry, ctx.by_code.get(meeting.project_code or "")))
+    return CaptureOutcome(meeting, saved, result, ask)
 
 
 # ---------- call list (no transcript) ----------
@@ -155,6 +185,8 @@ class CallsView:
     listed: list[CallEntry]          # calls from this listing, newest first
     other: list[CallEntry]           # every call still in Other, newest first
     upcoming: list[Upcoming]
+    ready: list[CallEntry] = field(default_factory=list)     # was processing, capture now
+    waiting: list[CallEntry] = field(default_factory=list)   # still processing in Wispr
 
 
 def load_calls_file(data: Any) -> tuple[list[Any], list[Any]]:
@@ -186,6 +218,8 @@ def list_calls(items: list[Any], events: list[Any], settings: Settings, root: Pa
             entry.title, entry.start_time, entry.end_time = title, start, end
             entry.has_transcript = has_transcript
             entry.attendees = [Attendee(n, e) for n, e in attendees]
+        elif entry.capture_pending:     # only whether Wispr has finished matters here
+            entry.has_transcript = has_transcript
         entry.listed_at = now
         meeting = _meeting_for(entry, ctx)
         _map(meeting, ctx)
@@ -203,10 +237,14 @@ def list_calls(items: list[Any], events: list[Any], settings: Settings, root: Pa
         _map(stub, ctx)
         upcoming.append(Upcoming(title, start, stub.project_code, stub.series_name))
 
-    other = [e for e in _all_entries(ctx) if e.is_other]
+    entries = _all_entries(ctx)
+    other = [e for e in entries if e.is_other]
+    pending = [e for e in entries if e.capture_pending]
     listed.sort(key=lambda e: e.start_time, reverse=True)
     upcoming.sort(key=lambda u: u.start_time)
-    return CallsView(listed, other, upcoming)
+    return CallsView(listed, other, upcoming,
+                     [e for e in pending if e.has_transcript],
+                     [e for e in pending if not e.has_transcript])
 
 
 def other_calls(settings: Settings, root: Path) -> list[CallEntry]:
@@ -290,5 +328,55 @@ def assign(source: str, meeting_id: str, project_code: str, series_id: str | Non
 
     new_rules = RuleStore(root).add(rules_from_assignment(
         meeting, project.project_code, meeting.series_id, by, settings.display_tz))
-    moves = regroup(settings, root) if new_rules else []
-    return AssignOutcome(meeting, new_rules, moves)
+    # Always regroup: new rules, and calls of the same calendar series, may now match.
+    return AssignOutcome(meeting, new_rules, regroup(settings, root))
+
+
+# ---------- the PM's capture choice ----------
+
+CHOICES = ("once", "series", "client")
+
+
+@dataclass
+class ChoiceOutcome:
+    entry: CallEntry
+    project: Project
+    new_series: bool      # "series" for a call that had none: a weekly series was added
+    moves: list[Move]
+
+
+def choose(source: str, meeting_id: str, choice: str, by: str | None, settings: Settings,
+           root: Path, today: date | None = None) -> ChoiceOutcome:
+    """Record the PM's answer to "capture this once, always this series, or always this
+    client?" for a call in a project. "series" and "client" change the project setup."""
+    if choice not in CHOICES:
+        raise CSAError(f"Choice must be one of {', '.join(CHOICES)}, got {choice!r}.")
+    ctx = load_context(settings, root)
+    entry = _entry(source, meeting_id, ctx)
+    if entry.project_code not in ctx.by_code:
+        raise CSAError("This call is in no project yet. Put it in a project first "
+                       "(csa assign), then set the capture choice.")
+    store = ProjectStore(root, settings)
+    project = store.load(entry.project_code)
+    meeting = _meeting_for(entry, ctx)
+    new_series = False
+
+    if choice == "series":
+        series = project.series_by_id(entry.series_id) if entry.series_id else None
+        if series is None:
+            series = series_from_call(project, entry.title, entry.start_time, settings.display_tz)
+            project.series.append(series)
+            meeting.series_id, meeting.series_name = series.series_id, series.name
+            new_series = True
+        series.always_capture = True
+        store.save(project)
+    elif choice == "client":
+        project.capture = Capture.ALL_CLIENT_CALLS
+        store.save(project)
+
+    entry.capture_choice = choice
+    entry.capture_choice_by = by
+    entry.capture_choice_on = (today or datetime.now(timezone.utc).date()).isoformat()
+    _store(meeting, entry, ctx)
+    moves = regroup(settings, root) if new_series else []
+    return ChoiceOutcome(entry, project, new_series, moves)

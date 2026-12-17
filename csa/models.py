@@ -74,6 +74,7 @@ class Meeting:
     group_source: str | None = None
     group_confidence: str | None = None
     group_guesses: list[str] = field(default_factory=list)  # top project codes for Other
+    series_meeting_ids: list[str] = field(default_factory=list)  # same calendar series
     captured_by: str | None = None
     captured_at: datetime | None = None
     schema_version: int = SCHEMA_VERSION

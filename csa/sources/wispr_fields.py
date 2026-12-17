@@ -18,6 +18,7 @@ MEETING = {
     "summary": ("summary",),
     "content": ("content", "notes"),
     "has_transcript": ("has_transcript",),
+    "finalized": ("finalized",),     # false while Wispr is still processing (seen 2026-12-17)
     "share_link": ("share_link",),
     "shared": ("shared",),
     "owner": ("owner",),
@@ -69,3 +70,11 @@ ATTENDEE = {
 ATTENDEE_MORE_PREFIX = "...("   # "...(10 more attendees, use get_meeting ...)..."
 # list_upcoming_meetings event id (seen 2026-12-16).
 EVENT_ID = ("calendar_id", "id")
+
+# list_meeting_series response (owned meetings only). Seen 2026-12-17:
+# {"meeting_id", "recurring": bool, "reason", "meetings": [search_meetings items], ...}.
+# A meeting with no recurring calendar series gives recurring false and no meetings.
+SERIES_RESPONSE = {
+    "recurring": ("recurring",),
+    "meetings": ("meetings",),
+}

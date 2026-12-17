@@ -8,7 +8,8 @@ Other: still captured, with up to two guesses for the PM.
   2. note_tag     #CODE in the PM's Wispr notes                               high
      title        project name in the call title (not a generic title)       high
   3. spoken_name  project name said by an Ideas2IT speaker in the first 3 min high
-  4. calendar     attendee email or domain listed in a project's setup        high
+  4. series       another call in the same calendar series is in a project   high
+     calendar     attendee email or domain listed in a project's setup        high
   5. learned_rule rules from earlier PM answers                    high 2+ / medium 1
   6. similar_call shares a client speaker with the project's calls (8 weeks)  medium
   7. none         Other
@@ -16,7 +17,10 @@ Other: still captured, with up to two guesses for the PM.
 Without a transcript (a call only listed, not captured) the transcript signals do not
 fire; calendar, title, rules and tags still do.
 
-The series comes from the tag, else a series name in the title or said in the opener, else a learned
+Series mates count only when they were grouped with high confidence by a signal other
+than the series itself, so two calls can never hold each other in a project.
+
+The series comes from the tag, else the series mates, else a series name in the title or said in the opener, else a learned
 rule, else the project's weekly slot (same weekday, start within 30 minutes).
 """
 
@@ -40,6 +44,15 @@ OPENER_SECONDS = 180
 OPENER_WORDS = 450          # about 3 minutes of speech, when there are no timestamps
 SIMILAR_WINDOW = timedelta(weeks=8)
 NOTE_TAG_RE = re.compile(r"(?<![\w#])#([A-Za-z][A-Za-z0-9]{1,9})\b")
+
+
+@dataclass(frozen=True)
+class SeriesMate:
+    """Another recorded call of the same calendar series, and where it is grouped."""
+    project_code: str
+    series_id: str | None
+    group_source: str | None
+    group_confidence: str | None
 
 
 @dataclass
@@ -148,7 +161,7 @@ def _rule_matches(rule: Rule, meeting: Meeting, outside: set[str], tz: str) -> b
 # ---------- grouping ----------
 
 def group(meeting: Meeting, projects: list[Project], tags: list[Tag], rules: list[Rule],
-          past: list[Meeting], tz: str) -> GroupResult:
+          past: list[Meeting], tz: str, mates: list[SeriesMate] = ()) -> GroupResult:
     by_code = {p.project_code: p for p in projects}
     skipped: list[str] = []
 
@@ -188,7 +201,15 @@ def group(meeting: Meeting, projects: list[Project], tags: list[Tag], rules: lis
     if (code := _single(codes, "spoken_name", skipped)):
         return done(code, "spoken_name", "high")
 
-    # 4. calendar attendees: emails or domains from setup
+    # 4. calendar series: other calls of the same recurring event
+    sure = [m for m in mates if m.project_code in by_code and m.group_confidence == "high"
+            and m.group_source != "series"]
+    if (code := _single({m.project_code for m in sure}, "series", skipped)):
+        ids = {m.series_id for m in sure if m.project_code == code and m.series_id}
+        series = by_code[code].series_by_id(ids.pop()) if len(ids) == 1 else None
+        return done(code, "series", "high", series)
+
+    # 4b. calendar attendees: emails or domains from setup
     emails = {e.lower() for p in meeting.participants for e in p.emails}
     domains = {e.rsplit("@", 1)[1] for e in emails if "@" in e}
     codes = set()

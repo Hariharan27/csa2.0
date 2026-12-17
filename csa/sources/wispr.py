@@ -10,6 +10,7 @@ Raw capture file contract (written by the csa-wispr-capture skill):
       "meeting":      <get_meeting response, as returned>,             required
       "transcript":   "<all transcript pages joined, markers removed>", string or null
       "participants": <get_meeting_participants_enriched response>,    object or null
+      "series":       <list_meeting_series response>,                  object or null
       "fetched_at":   "<ISO 8601 UTC time the skill fetched it>"        optional
     }
 """
@@ -51,6 +52,8 @@ def load_raw(path: Path) -> dict[str, Any]:
         raise RawInputError('"transcript" must be a string or null.')
     if data.get("participants") is not None and not isinstance(data["participants"], dict):
         raise RawInputError('"participants" must be an object or null.')
+    if data.get("series") is not None and not isinstance(data["series"], dict):
+        raise RawInputError('"series" must be an object (the list_meeting_series response) or null.')
     return data
 
 
@@ -116,6 +119,18 @@ def _parse_participants(raw: dict[str, Any] | None, meeting_id: str) -> list[Par
             relationship=relationship,
         ))
     return people
+
+
+def _series_ids(raw: dict[str, Any] | None, meeting_id: str) -> list[str]:
+    """Ids of the other recorded calls in this call's recurring calendar series."""
+    if not raw or _get(raw, F.SERIES_RESPONSE["recurring"]) is not True:
+        return []
+    rows = _get(raw, F.SERIES_RESPONSE["meetings"])
+    if not isinstance(rows, list):
+        raise SourceSchemaError(SOURCE, "series response has no meetings list", meeting_id)
+    ids = {str(_get(_unwrap(r, "meeting"), F.MEETING["meeting_id"]) or "")
+           for r in rows if isinstance(r, dict)}
+    return sorted(i for i in ids if i and i != meeting_id)
 
 
 # ---------- call list (no transcript) ----------
@@ -219,6 +234,8 @@ def parse_meeting(
         )
     if transcript_text:
         status = TranscriptStatus.READY
+    elif _get(record, F.MEETING["finalized"]) is False:
+        status = TranscriptStatus.PROCESSING
     elif now - (end or start) < timedelta(minutes=settings.processing_grace_minutes):
         status = TranscriptStatus.PROCESSING
     else:
@@ -249,6 +266,7 @@ def parse_meeting(
         shared=shared,
         owner_name=_get(owner, F.OWNER["name"]) if isinstance(owner, dict) else None,
         captured_at=captured_at,
+        series_meeting_ids=_series_ids(raw.get("series"), meeting_id),
     )
     resolve_sides(meeting, settings, hints)
     return meeting

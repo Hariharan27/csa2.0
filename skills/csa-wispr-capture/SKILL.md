@@ -42,6 +42,8 @@ Call `search_meetings` with `limit: 1`.
    "upcoming": <the list_upcoming_meetings response>}`
 5. Run `csa calls ~/.csa/runs/calls.json` and show the output as it prints:
    mapped calls, **Other**, and calls coming up.
+   - "Ready to capture now": these were still processing when the PM asked before.
+     Capture each one now (steps 4 to 6), without asking again.
 6. End with one next step:
    - Other has calls: "Want to sort them? For each: put it in a project, or set up a new
      project from it." Then follow the **csa-project-setup** skill, part C.
@@ -61,8 +63,9 @@ say which one you picked.
    continuation offset in the marker. Repeat until it is not truncated.
 3. Join all transcript pages in order. **Remove the truncation markers.** Change nothing
    else in the text.
-4. If the meeting is not `shared`, call `get_meeting_participants_enriched` with the
-   same `meeting_id`. For shared meetings skip this (it is not supported for them).
+4. If the meeting is not `shared`, call `get_meeting_participants_enriched` and
+   `list_meeting_series` with the same `meeting_id`. For shared meetings skip both
+   (they work only for the PM's own meetings).
 
 ### 5. Save the raw capture
 
@@ -73,6 +76,7 @@ Write `~/.csa/runs/raw/<meeting_id>.json` with exactly this shape:
   "meeting": <the get_meeting response, as returned, without the transcript text>,
   "transcript": "<joined transcript text, or null if there is none>",
   "participants": <the get_meeting_participants_enriched response, or null>,
+  "series": <the list_meeting_series response, or null>,
   "fetched_at": "<now, ISO 8601 UTC ending in Z>"
 }
 ```
@@ -90,7 +94,13 @@ Add `--show-transcript` when the user wants the full transcript. Add
   wrote it wrong (for example, a missing transcript); otherwise show the message.
 - "Unknown side for: ...": ask the user which of those people are client and which are
   Ideas2IT, then re-run with `--client "Name"` / `--internal "Name"` for each.
-- "still processing": tell the user to try again later.
+- "still processing": tell the user Wispr is still working on it. CSA has marked it,
+  and the next "list my calls" offers it again when it is ready.
+- "Capture choice": ask the PM in one line: capture this call **once**, **always this
+  series**, or **always this client**. Then run
+  `csa choose <meeting_id> once|series|client --by <user email>`. "Always this series"
+  adds the call as a weekly recurring call if it isn't one yet.
+- "by series": another call of the same calendar series is already in that project.
 - "Project: Other": no setup, tag or rule matched. Offer to sort it now (the
   **csa-project-setup** skill, part C). If no project is set up yet, offer to set one up.
 - "Ambiguous": a signal matched two projects. Mention it; the PM may want more specific

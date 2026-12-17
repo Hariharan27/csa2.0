@@ -3,6 +3,10 @@
 A call enters the index when the PM lists their calls (title, time and attendees only,
 no transcript) or when it is captured in full. Grouping state lives here, so a call can
 be mapped, sit in Other, or be sorted by the PM before anyone reads its transcript.
+
+It also holds two capture facts: capture_pending (the PM asked to capture it while Wispr
+was still processing; the next listing offers it again) and the PM's capture choice for
+the call (once, always this series, always this client), with who and when.
 """
 
 from __future__ import annotations
@@ -45,6 +49,11 @@ class CallEntry:
     group_confidence: str | None = None
     group_guesses: list[str] = field(default_factory=list)
     listed_at: datetime | None = None
+    series_meeting_ids: list[str] = field(default_factory=list)   # same calendar series
+    capture_pending: bool = False
+    capture_choice: str | None = None        # once | series | client
+    capture_choice_by: str | None = None
+    capture_choice_on: str | None = None
 
     @property
     def is_other(self) -> bool:
@@ -77,7 +86,8 @@ class CallEntry:
                     meeting.end_time, meeting.transcript_status is TranscriptStatus.READY,
                     [Attendee(p.name, p.emails[0].lower() if p.emails else None)
                      for p in meeting.participants], captured=True,
-                    side_overrides=dict(meeting.side_overrides))
+                    side_overrides=dict(meeting.side_overrides),
+                    series_meeting_ids=list(meeting.series_meeting_ids))
         copy_group(meeting, entry)
         return entry
 
@@ -89,9 +99,16 @@ class CallEntry:
             transcript_status=TranscriptStatus.NONE,
             participants=[Participant(a.name, Side.UNKNOWN, [a.email] if a.email else [])
                           for a in self.attendees],
-            side_overrides=dict(self.side_overrides))
+            side_overrides=dict(self.side_overrides),
+            series_meeting_ids=list(self.series_meeting_ids))
         copy_group(self, meeting)
         return meeting
+
+
+def copy_capture_state(src: "CallEntry", dst: "CallEntry") -> None:
+    """Carry the PM's capture choice (and a pending retry) to a rebuilt entry."""
+    for key in ("capture_pending", "capture_choice", "capture_choice_by", "capture_choice_on"):
+        setattr(dst, key, getattr(src, key))
 
 
 def copy_group(src: Any, dst: Any) -> None:

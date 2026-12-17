@@ -131,13 +131,18 @@ Full user flow: one-pager "CSA 2.0: Call capture and grouping flow"
   1. starting-now tag within 30 minutes of the call's start
   2. `#code` in the PM's Wispr notes, or the project name in the call title
   3. project spoken name said by an Ideas2IT speaker in the first 3 minutes
-  4. calendar link: recurring series, or attendee domains from setup
+  4. calendar link: recurring series (another call of the series already in a project,
+     from `list_meeting_series`), or attendee domains from setup
   5. learned rules from earlier PM answers (speakers, title, time slot)
   6. similarity to the PM's calls in the last 8 weeks
   7. nothing matches → **Other**
 - **List my calls:** calls are mapped from title, time and attendees alone (no
   transcript), stored in a call index, and re-mapped when setup changes. From Other the
   PM puts a call in a project or drafts a new project from it.
+- **Capture choice:** the first capture of a call in a project the setup doesn't cover
+  asks: this call once, always this series, or always this client (`csa choose`).
+- **Still processing:** a capture asked for while Wispr is processing is marked pending;
+  the next call listing offers it again once the transcript is ready.
 - **Other:** captured anyway. Show Other calls first next time, with the top 2 guesses.
   A PM answer adds a rule; never learn from unconfirmed guesses (FR-GRP-12).
 
@@ -194,7 +199,7 @@ csa/config.py                      all settings, env overridable (CSA_*)
 bin/csa                            launcher: runs the CLI from any folder
 .claude-plugin/                    plugin.json + marketplace.json (plugin "csa")
 csa/__main__.py                    CLI: csa capture | transcript | rate | project |
-                                   tag | calls | other | regroup | assign |
+                                   tag | calls | other | regroup | assign | choose |
                                    profile | status | where
 tests/                             pytest; fixtures use made-up data only
 ```
