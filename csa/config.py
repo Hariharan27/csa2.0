@@ -28,11 +28,15 @@ class Settings:
         default_factory=lambda: int(os.environ.get("CSA_PROCESSING_GRACE_MINUTES", "120"))
     )
     # One home folder per PM, so the skills work from any folder. Holds data/ (projects,
-    # meetings, ratings, rules) and runs/ (files the skills write for the CLI).
+    # meetings, ratings, rules), runs/ (files the skills write for the CLI) and
+    # reports/ (the HTML sentiment report).
     home: Path = field(default_factory=lambda: Path(
         os.environ.get("CSA_HOME", "~/.csa")).expanduser())
     data_dir: Path = field(default=None)  # type: ignore[assignment]
     runs_dir: Path = field(default=None)  # type: ignore[assignment]
+    reports_dir: Path = field(default=None)  # type: ignore[assignment]
+    # The sentiment report looks back this many days unless asked otherwise.
+    report_days: int = field(default_factory=lambda: int(os.environ.get("CSA_REPORT_DAYS", "7")))
 
     def __post_init__(self) -> None:
         if self.data_dir is None:
@@ -41,6 +45,9 @@ class Settings:
         if self.runs_dir is None:
             object.__setattr__(self, "runs_dir", Path(
                 os.environ.get("CSA_RUNS_DIR") or self.home / "runs").expanduser())
+        if self.reports_dir is None:
+            object.__setattr__(self, "reports_dir", Path(
+                os.environ.get("CSA_REPORTS_DIR") or self.home / "reports").expanduser())
 
 
 # Free email providers. Never used as a client domain rule: they identify no company.

@@ -14,6 +14,7 @@ Commands
     profile confirm-wispr|set|show    Wispr settings done (FR-SET-06); first-run answers.
     status                            what is set up and what needs attention.
     pending [--days N] [--all]        calls to analyse now (JSON for the skill).
+    report [--days N]                 write the project-wise HTML sentiment report.
 
 Exit codes: 0 ok, 2 bad input or source data, 1 unexpected error.
 """
@@ -394,6 +395,26 @@ def cmd_pending(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    from csa.output.report import build_report, write_report
+    settings = load_settings()
+    days = args.days or settings.report_days
+    data = build_report(settings, _data_dir(args), days)
+    out_dir = Path(args.out) if args.out else settings.reports_dir
+    today = datetime.now(ZoneInfo(settings.display_tz)).date().isoformat()
+    path = write_report(data, out_dir, today)
+    print(f"Report:  {path}")
+    print(f"Summary: {data.summary()}")
+    waiting = sum(1 for p in data.projects for c in p.calls if c.status == "waiting") + \
+        sum(1 for c in data.internal if c.status == "waiting")
+    off = sum(1 for p in data.projects for c in p.calls if c.status == "not_analysed")
+    if waiting:
+        print(f"Waiting: {waiting} call(s) not analysed yet (run pending, then rate/outcome).")
+    if off:
+        print(f"Auto-analyse off: {off} call(s) not analysed.")
+    return 0
+
+
 def cmd_regroup(args: argparse.Namespace) -> int:
     moves = pipeline.regroup(load_settings(), _data_dir(args))
     _print_moves(moves)
@@ -626,6 +647,11 @@ def build_parser() -> argparse.ArgumentParser:
     pn.add_argument("--project", action="append", default=[], metavar="CODE",
                     help="only this project (repeatable)")
     pn.set_defaults(func=cmd_pending)
+
+    rp = data_dir(sub.add_parser("report", help="write the HTML sentiment report"))
+    rp.add_argument("--days", type=int, help="look back this many days (default 7)")
+    rp.add_argument("--out", help="folder for the report (default: ~/.csa/reports)")
+    rp.set_defaults(func=cmd_report)
 
     st = data_dir(sub.add_parser("status", help="setup check: what is ready, what to fix"))
     st.add_argument("--connector", help="Wispr check file (default: <runs>/setup/connector-check.json)")

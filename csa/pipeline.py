@@ -364,3 +364,28 @@ def pending_analysis(settings: Settings, root: Path, days: int, now: datetime | 
         (view.to_analyse if on else view.auto_off).append(item)
     return view
 
+
+# ---------- calls for the report ----------
+
+@dataclass
+class ReportCall:
+    entry: CallEntry
+    meeting: Meeting       # full record if captured, else built from the listing
+    kind: str              # client | internal | unknown
+
+
+def report_calls(settings: Settings, root: Path, days: int,
+                 now: datetime | None = None) -> tuple[list[ReportCall], dict[str, Project]]:
+    """Every known call that started in the last `days` days, newest first, with sides
+    resolved, plus the projects. The report layer turns these into views."""
+    ctx = load_context(settings, root)
+    since = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    out = []
+    for entry in _all_entries(ctx):
+        if entry.start_time < since:
+            continue
+        meeting = _meeting_for(entry, ctx)
+        resolve_sides(meeting, settings, ctx.hints(entry.project_code))
+        out.append(ReportCall(entry, meeting, call_kind(meeting)))
+    return out, ctx.by_code
+
