@@ -96,10 +96,6 @@ Add `--show-transcript` when the user wants the full transcript. Add
   Ideas2IT, then re-run with `--client "Name"` / `--internal "Name"` for each.
 - "still processing": tell the user Wispr is still working on it. CSA has marked it,
   and the next "list my calls" offers it again when it is ready.
-- "Capture choice": ask the PM in one line: capture this call **once**, **always this
-  series**, or **always this client**. Then run
-  `csa choose <meeting_id> once|series|client --by <user email>`. "Always this series"
-  adds the call as a weekly recurring call if it isn't one yet.
 - "by series": another call of the same calendar series is already in that project.
 - "Project: Other": no setup, tag or rule matched. Offer to sort it now (the
   **csa-project-setup** skill, part C). If no project is set up yet, offer to set one up.

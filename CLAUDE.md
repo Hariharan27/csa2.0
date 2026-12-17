@@ -139,8 +139,6 @@ Full user flow: one-pager "CSA 2.0: Call capture and grouping flow"
 - **List my calls:** calls are mapped from title, time and attendees alone (no
   transcript), stored in a call index, and re-mapped when setup changes. From Other the
   PM puts a call in a project or drafts a new project from it.
-- **Capture choice:** the first capture of a call in a project the setup doesn't cover
-  asks: this call once, always this series, or always this client (`csa choose`).
 - **Still processing:** a capture asked for while Wispr is processing is marked pending;
   the next call listing offers it again once the transcript is ready.
 - **Other:** captured anyway. Show Other calls first next time, with the top 2 guesses.
@@ -199,7 +197,7 @@ csa/config.py                      all settings, env overridable (CSA_*)
 bin/csa                            launcher: runs the CLI from any folder
 .claude-plugin/                    plugin.json + marketplace.json (plugin "csa")
 csa/__main__.py                    CLI: csa capture | transcript | rate | project |
-                                   tag | calls | other | regroup | assign | choose |
+                                   tag | calls | other | regroup | assign |
                                    profile | status | where
 tests/                             pytest; fixtures use made-up data only
 ```

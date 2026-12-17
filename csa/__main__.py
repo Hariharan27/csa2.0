@@ -10,7 +10,6 @@ Commands
     other                             list calls that matched no project, with guesses.
     regroup                           map all calls again after a setup change.
     assign MEETING_ID CODE            put a call in a project; learn rules from it.
-    choose MEETING_ID once|series|client  the PM's capture choice for a call.
     profile confirm-wispr|show        record that Wispr settings are done (FR-SET-06).
     status                            what is set up and what needs attention.
 
@@ -130,11 +129,6 @@ def cmd_capture(args: argparse.Namespace) -> int:
     saved = f"{out.saved.value} -> {MeetingStore(_data_dir(args)).path_for(meeting)}"
     print(_report(meeting, ZoneInfo(settings.display_tz), saved, args.show_transcript,
                   _group_line(meeting, out.group)))
-    if out.ask_choice:
-        series = f" ({meeting.series_name})" if meeting.series_name else ""
-        print(f"\nCapture choice: ask the PM - capture this call once, always this "
-              f"series{series}, or always this client ({meeting.client})?\n"
-              f"Then run: csa choose {meeting.meeting_id} once|series|client")
     return 0
 
 
@@ -394,21 +388,6 @@ def cmd_assign(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_choose(args: argparse.Namespace) -> int:
-    out = pipeline.choose(args.source, args.meeting_id, args.choice, args.by,
-                          load_settings(), _data_dir(args))
-    e, p = out.entry, out.project
-    if args.choice == "once":
-        print(f"Captured once: {e.title}. Similar calls will ask again.")
-    elif args.choice == "series":
-        added = " (added as a new weekly recurring call)" if out.new_series else ""
-        print(f"Always capture: {p.project_code} / {e.series_name}{added}.")
-    else:
-        print(f"Always capture every {p.client} call for {p.project_code}.")
-    _print_moves(out.moves)
-    return 0
-
-
 def cmd_profile_confirm(args: argparse.Namespace) -> int:
     profile = ProfileStore(_data_dir(args)).confirm_wispr(args.email)
     print(f"Wispr settings confirmed by {profile.email} on {profile.wispr_settings_confirmed_on}.")
@@ -545,15 +524,6 @@ def build_parser() -> argparse.ArgumentParser:
     asg.add_argument("--internal", action="append", default=[], metavar="NAME",
                      help="this speaker is Ideas2IT (repeatable)")
     asg.set_defaults(func=cmd_assign)
-
-    ch = data_dir(sub.add_parser("choose", help="the PM's capture choice for a call"))
-    ch.add_argument("meeting_id")
-    ch.add_argument("choice", choices=pipeline.CHOICES,
-                    help="once: this call only; series: always this recurring call; "
-                         "client: always this client")
-    ch.add_argument("--source", default="wispr")
-    ch.add_argument("--by", help="email of the PM")
-    ch.set_defaults(func=cmd_choose)
 
     prof = sub.add_parser("profile", help="your CSA profile").add_subparsers(
         dest="profile_command", required=True)

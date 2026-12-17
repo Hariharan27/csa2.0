@@ -7,14 +7,13 @@ meeting record; the two always carry the same grouping. A call the PM sorted by 
 (group_source "pm") is never re-mapped by anything here.
 
 A capture asked for while Wispr is still processing is marked pending in the index; the
-next call listing shows it as ready once Wispr has the transcript. The first capture of a
-call in a project asks the PM's capture choice unless the project already covers it.
+next call listing shows it as ready once Wispr has the transcript.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -22,11 +21,11 @@ from csa.analysis import grouping
 from csa.analysis.grouping import GroupResult, SeriesMate
 from csa.analysis.learning import Rule, RuleStore, rules_from_assignment
 from csa.analysis.sides import SideHints, resolve_sides
-from csa.calls import Attendee, CallEntry, CallIndex, copy_capture_state, copy_group
+from csa.calls import Attendee, CallEntry, CallIndex, copy_group
 from csa.config import Settings
 from csa.errors import CSAError
 from csa.models import Meeting, Side, TranscriptStatus
-from csa.setup.project import Capture, Project, ProjectStore, series_from_call
+from csa.setup.project import Project, ProjectStore
 from csa.setup.tags import Tag, TagStore
 from csa.sources import wispr
 from csa.store import MeetingStore, SaveResult
@@ -126,20 +125,11 @@ def _store(meeting: Meeting, entry: CallEntry, ctx: Context) -> None:
 
 # ---------- capture (full call with transcript) ----------
 
-def needs_capture_choice(entry: CallEntry, project: Project | None) -> bool:
-    """Ask "once, always this series, or always this client?" for this call?"""
-    if project is None or entry.capture_choice or project.capture is Capture.ALL_CLIENT_CALLS:
-        return False
-    series = project.series_by_id(entry.series_id) if entry.series_id else None
-    return not (series and (series.always_capture or project.capture is Capture.LISTED_SERIES))
-
-
 @dataclass
 class CaptureOutcome:
     meeting: Meeting
     saved: SaveResult
     group: GroupResult | None    # None when the PM's earlier choice was kept
-    ask_choice: bool = False     # first capture of a call the project does not cover yet
 
 
 def capture(raw: dict[str, Any], settings: Settings, root: Path,
@@ -161,13 +151,9 @@ def capture(raw: dict[str, Any], settings: Settings, root: Path,
     result = _map(meeting, ctx)
     saved = ctx.meetings.save(meeting)
     entry = CallEntry.from_meeting(meeting)
-    if (indexed := ctx.index.get(meeting.source, meeting.meeting_id)) is not None:
-        copy_capture_state(indexed, entry)
     entry.capture_pending = meeting.transcript_status is TranscriptStatus.PROCESSING
     ctx.index.save(entry)
-    ask = (meeting.transcript_status is TranscriptStatus.READY
-           and needs_capture_choice(entry, ctx.by_code.get(meeting.project_code or "")))
-    return CaptureOutcome(meeting, saved, result, ask)
+    return CaptureOutcome(meeting, saved, result)
 
 
 # ---------- call list (no transcript) ----------
@@ -330,53 +316,3 @@ def assign(source: str, meeting_id: str, project_code: str, series_id: str | Non
         meeting, project.project_code, meeting.series_id, by, settings.display_tz))
     # Always regroup: new rules, and calls of the same calendar series, may now match.
     return AssignOutcome(meeting, new_rules, regroup(settings, root))
-
-
-# ---------- the PM's capture choice ----------
-
-CHOICES = ("once", "series", "client")
-
-
-@dataclass
-class ChoiceOutcome:
-    entry: CallEntry
-    project: Project
-    new_series: bool      # "series" for a call that had none: a weekly series was added
-    moves: list[Move]
-
-
-def choose(source: str, meeting_id: str, choice: str, by: str | None, settings: Settings,
-           root: Path, today: date | None = None) -> ChoiceOutcome:
-    """Record the PM's answer to "capture this once, always this series, or always this
-    client?" for a call in a project. "series" and "client" change the project setup."""
-    if choice not in CHOICES:
-        raise CSAError(f"Choice must be one of {', '.join(CHOICES)}, got {choice!r}.")
-    ctx = load_context(settings, root)
-    entry = _entry(source, meeting_id, ctx)
-    if entry.project_code not in ctx.by_code:
-        raise CSAError("This call is in no project yet. Put it in a project first "
-                       "(csa assign), then set the capture choice.")
-    store = ProjectStore(root, settings)
-    project = store.load(entry.project_code)
-    meeting = _meeting_for(entry, ctx)
-    new_series = False
-
-    if choice == "series":
-        series = project.series_by_id(entry.series_id) if entry.series_id else None
-        if series is None:
-            series = series_from_call(project, entry.title, entry.start_time, settings.display_tz)
-            project.series.append(series)
-            meeting.series_id, meeting.series_name = series.series_id, series.name
-            new_series = True
-        series.always_capture = True
-        store.save(project)
-    elif choice == "client":
-        project.capture = Capture.ALL_CLIENT_CALLS
-        store.save(project)
-
-    entry.capture_choice = choice
-    entry.capture_choice_by = by
-    entry.capture_choice_on = (today or datetime.now(timezone.utc).date()).isoformat()
-    _store(meeting, entry, ctx)
-    moves = regroup(settings, root) if new_series else []
-    return ChoiceOutcome(entry, project, new_series, moves)

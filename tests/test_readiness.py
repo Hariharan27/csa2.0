@@ -82,7 +82,9 @@ def test_bad_check_file(tmp_path, text):
 
 
 def test_status_cli_orders_todo_first(tmp_path, capsys):
-    path = write(tmp_path)
+    # The CLI uses the real clock, so the check must be fresh.
+    fresh = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    path = write(tmp_path, checked_at=fresh)
     assert main(["status", "--connector", str(path), "--data-dir", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     steps = out.split("What to do next:")[1]

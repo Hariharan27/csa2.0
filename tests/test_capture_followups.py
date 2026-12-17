@@ -1,4 +1,4 @@
-"""Calendar series grouping, retry of calls still processing, and the PM's capture choice."""
+"""Calendar series grouping and retry of calls still processing."""
 
 import json
 from datetime import datetime, timedelta, timezone
@@ -148,79 +148,3 @@ def test_processing_call_is_offered_again_when_ready(root):
     assert not CallIndex(root).get("wispr", "mtg_plain").capture_pending
     view = pipeline.list_calls([listing_item("mtg_plain", True)], [], SETTINGS, root)
     assert (view.ready, view.waiting) == ([], [])
-
-
-# ---------- pipeline: the PM's capture choice ----------
-
-def in_project(root, raw=None):
-    raw = raw or plain_raw()
-    pipeline.capture(raw, SETTINGS, root, {}, None)
-    pipeline.assign("wispr", raw["meeting"]["id"], "SAMP", None, None, SETTINGS, root)
-    return pipeline.capture(raw, SETTINGS, root, {}, None)
-
-
-def test_first_capture_asks_when_project_does_not_cover_the_call(root):
-    assert in_project(root).ask_choice
-
-
-def test_no_question_for_other_or_all_client_calls(root, tmp_path):
-    assert not pipeline.capture(plain_raw(), SETTINGS, root, {}, None).ask_choice   # Other
-    store = ProjectStore(root, SETTINGS)
-    project = store.load("SAMP")
-    project.capture = Capture.ALL_CLIENT_CALLS
-    store.save(project)
-    assert not in_project(root).ask_choice
-
-
-def test_choose_series_adds_a_weekly_series_and_stops_asking(root):
-    in_project(root)
-    out = pipeline.choose("wispr", "mtg_plain", "series", "priya@ideas2it.com", SETTINGS, root)
-    assert out.new_series
-    series = ProjectStore(root, SETTINGS).load("SAMP").series_by_id("sync")
-    assert (series.weekday, series.start_time, series.always_capture) == ("mon", "14:30", True)
-    entry = CallIndex(root).get("wispr", "mtg_plain")
-    assert (entry.series_id, entry.capture_choice, entry.capture_choice_by) == (
-        "sync", "series", "priya@ideas2it.com")
-    again = pipeline.capture(plain_raw(), SETTINGS, root, {}, None)
-    assert not again.ask_choice
-    assert CallIndex(root).get("wispr", "mtg_plain").capture_choice == "series"   # kept
-
-
-def test_choose_series_twice_is_idempotent(root):
-    in_project(root)
-    pipeline.choose("wispr", "mtg_plain", "series", None, SETTINGS, root)
-    second = pipeline.choose("wispr", "mtg_plain", "series", None, SETTINGS, root)
-    assert not second.new_series
-    assert [s.series_id for s in ProjectStore(root, SETTINGS).load("SAMP").series] == [
-        "sprint-review", "weekly-status", "sync"]
-
-
-def test_choose_client_covers_every_call(root):
-    in_project(root)
-    pipeline.choose("wispr", "mtg_plain", "client", None, SETTINGS, root)
-    assert ProjectStore(root, SETTINGS).load("SAMP").capture is Capture.ALL_CLIENT_CALLS
-
-
-def test_choose_once_asks_again_for_the_next_call(root):
-    in_project(root)
-    pipeline.choose("wispr", "mtg_plain", "once", None, SETTINGS, root)
-    assert not pipeline.capture(plain_raw(), SETTINGS, root, {}, None).ask_choice
-    assert in_project(root, plain_raw("mtg_next", "2026-12-15T09:00:00Z")).ask_choice
-
-
-def test_choose_needs_a_project(root):
-    pipeline.capture(plain_raw(), SETTINGS, root, {}, None)
-    with pytest.raises(CSAError, match="no project"):
-        pipeline.choose("wispr", "mtg_plain", "series", None, SETTINGS, root)
-
-
-def test_cli_capture_asks_and_choose_answers(root, capsys):
-    raw = plain_raw()
-    path = root / "raw.json"
-    path.write_text(json.dumps(raw))
-    pipeline.capture(raw, SETTINGS, root, {}, None)
-    pipeline.assign("wispr", "mtg_plain", "SAMP", None, None, SETTINGS, root)
-    assert main(["capture", str(path), "--data-dir", str(root)]) == 0
-    assert "csa choose mtg_plain once|series|client" in capsys.readouterr().out
-    assert main(["choose", "mtg_plain", "client", "--data-dir", str(root)]) == 0
-    assert "Always capture every Sample Co call" in capsys.readouterr().out

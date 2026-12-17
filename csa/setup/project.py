@@ -59,7 +59,6 @@ class Series:
     start_time: str         # HH:MM in tz
     tz: str
     spoken_names: list[str] = field(default_factory=list)
-    always_capture: bool = False   # the PM chose "always this series" for it
 
 
 @dataclass
@@ -219,25 +218,11 @@ def _series(value: Any, default_tz: str, problems: list[str]) -> list[Series]:
         except (ZoneInfoNotFoundError, ValueError):
             problems.append(f"{where}tz {tz!r} is not a known time zone")
         spoken = _str_list(raw.get("spoken_names"), f"{where}spoken_names", problems)
-        always = raw.get("always_capture", False)
-        if not isinstance(always, bool):
-            problems.append(f"{where}always_capture must be true or false")
-        out.append(Series(sid, name, weekday, start, tz, spoken or [name], always is True))
+        out.append(Series(sid, name, weekday, start, tz, spoken or [name]))
     ids = [s.series_id for s in out]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         problems.append(f"series_id {dup!r} is used twice")
     return out
-
-
-def series_from_call(project: Project, title: str, start: datetime, tz: str) -> Series:
-    """A new weekly series for a call that is in no series yet, with a unique id."""
-    local = start.astimezone(ZoneInfo(tz))
-    base = (re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:32].strip("-")) or "call"
-    taken = {s.series_id for s in project.series}
-    sid, n = base, 2
-    while sid in taken:
-        sid, n = f"{base}-{n}", n + 1
-    return Series(sid, title, WEEKDAYS[local.weekday()], f"{local:%H:%M}", tz, [title])
 
 
 def validate_project(data: Any, settings: Settings,
