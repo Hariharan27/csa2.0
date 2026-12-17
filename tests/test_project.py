@@ -50,7 +50,7 @@ def test_code_is_upper_cased(data):
 @pytest.mark.parametrize("change,expected", [
     (lambda d: d.update(project_code="1X"), "project_code"),
     (lambda d: d.update(pm="not-an-email"), "pm is not a valid email"),
-    (lambda d: d.update(spoken_names=[]), "spoken_names needs at least one"),
+    (lambda d: d.update(client_domains=[], client_team=[]), "client_domains needs"),
     (lambda d: d.update(spoken_names=["ab"]), "too short"),
     (lambda d: d.update(client_domains=["gmail.com"]), "personal email provider"),
     (lambda d: d.update(client_domains=["ideas2it.com"]), "our own domain"),
@@ -67,7 +67,7 @@ def test_code_is_upper_cased(data):
     (lambda d: d.update(capture="listed_series", series=[]), "no series are listed"),
     (lambda d: d.update(start_date="15/12/2026"), "YYYY-MM-DD"),
     (lambda d: d.update(quiet_periods=[{"start": "2026-12-31", "end": "2026-12-01"}]), "ends before"),
-    (lambda d: d.update(ideas2it_team=[]), "ideas2it_team needs at least one"),
+    (lambda d: d.update(ideas2it_team="Priya"), "ideas2it_team must be a list"),
     (lambda d: d.update(calendar_access="yes"), "calendar_access must be"),
 ])
 def test_each_problem_is_reported(data, change, expected):
@@ -77,7 +77,7 @@ def test_each_problem_is_reported(data, change, expected):
 
 
 def test_all_problems_reported_together(data):
-    data.update(pm="x", stage="", capture="nope")
+    data.update(pm="x", client="", capture="nope")
     _, problems, _ = problems_of(data)
     assert problems.count("\n") >= 2
 
@@ -129,3 +129,47 @@ def test_load_missing_and_corrupt(tmp_path, data):
     store.path("SAMP").write_text('{"project_code": "SAMP"}')
     with pytest.raises(CSAError, match="is not valid"):
         store.load("SAMP")
+
+
+# ---------- minimal setup ----------
+
+def test_minimal_project_needs_only_code_client_and_domain():
+    project, problems, _ = problems_of({"project_code": "ACME", "client": "Acme Corp",
+                                        "client_domains": ["acme.example"]})
+    assert problems == ""
+    assert (project.name, project.stage, project.pm, project.start_date) == ("Acme Corp", "", "", "")
+    assert project.spoken_names == ["Acme Corp"]           # the client's name by default
+    assert project.capture is Capture.ALL_CLIENT_CALLS and project.auto_analyse is None
+
+
+def test_client_email_can_replace_the_domain():
+    _, problems, _ = problems_of({"project_code": "ACME", "client": "Acme Corp",
+                                  "client_team": [{"name": "Dana", "email": "dana@gmail.com"}]})
+    assert problems == ""
+
+
+@pytest.mark.parametrize("given,days,text", [
+    ({"weekday": "tue"}, ["tue"], "tue"),
+    ({"weekday": "Mon-Fri"}, ["mon", "tue", "wed", "thu", "fri"], "mon-fri"),
+    ({"weekday": "mon,wed"}, ["mon", "wed"], "mon,wed"),
+    ({"weekdays": ["fri", "mon"]}, ["mon", "fri"], "mon,fri"),
+])
+def test_series_days(given, days, text):
+    data = {"project_code": "ACME", "client": "Acme Corp", "client_domains": ["acme.example"],
+            "series": [{"name": "Client standup", "start_time": "09:30", **given}]}
+    project, problems, _ = problems_of(data)
+    assert problems == ""
+    assert (project.series[0].weekdays, project.series[0].days_text) == (days, text)
+
+
+@pytest.mark.parametrize("weekday", ["someday", "fri-mon", "mon-tue-wed"])
+def test_bad_series_days(weekday):
+    data = {"project_code": "ACME", "client": "Acme Corp", "client_domains": ["acme.example"],
+            "series": [{"name": "Standup", "start_time": "09:30", "weekday": weekday}]}
+    assert "weekday" in problems_of(data)[1]
+
+
+def test_auto_analyse_must_be_true_false_or_null():
+    data = {"project_code": "ACME", "client": "Acme Corp", "client_domains": ["acme.example"],
+            "auto_analyse": "yes"}
+    assert "auto_analyse must be true, false or null" in problems_of(data)[1]

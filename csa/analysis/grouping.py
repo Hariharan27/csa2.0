@@ -132,8 +132,9 @@ def _outside_names(meeting: Meeting) -> set[str]:
 def _slot_series(project: Project, start: datetime) -> Series | None:
     hits = []
     for s in project.series:
-        gap = slot_minutes_apart(slot_of(start, s.tz), f"{s.weekday} {s.start_time}")
-        if gap is not None and gap <= SLOT_WINDOW_MINUTES:
+        gaps = [g for d in s.weekdays
+                if (g := slot_minutes_apart(slot_of(start, s.tz), f"{d} {s.start_time}")) is not None]
+        if gaps and min(gaps) <= SLOT_WINDOW_MINUTES:
             hits.append(s)
     return hits[0] if len(hits) == 1 else None
 

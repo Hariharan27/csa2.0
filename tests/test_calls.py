@@ -86,8 +86,8 @@ def test_new_project_from_call_moves_matching_calls(root, listing):
     assert draft["client_domains"] == ["acme.example"]           # gmail.com left out
     assert [p["name"] for p in draft["ideas2it_team"]] == ["Priya Nair"]
     assert {p["name"] for p in draft["client_team"]} == {"Ravi Kumar", "Meena Iyer", "Pat Doe"}
-    assert draft["series"] == [{"name": "Weekly call", "weekday": "wed", "start_time": "14:30"}]
-    assert set(missing) == {"project_code", "name", "client", "stage", "spoken_names"}
+    assert draft["series"] == [{"name": "Weekly call", "weekdays": ["wed"], "start_time": "14:30"}]
+    assert set(missing) == {"project_code", "client"}
     assert unsure == []
 
     draft.update(project_code="ACME", name="Acme portal", client="Acme Corp", stage="build",

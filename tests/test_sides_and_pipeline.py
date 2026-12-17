@@ -163,4 +163,4 @@ def test_cli_project_save_lists_problems(tmp_path, capsys):
     bad.write_text(json.dumps({"project_code": "x"}))
     assert main(["project", "save", str(bad), "--data-dir", str(tmp_path)]) == 2
     err = capsys.readouterr().err
-    assert "Project setup needs fixing" in err and "pm is missing" in err
+    assert "Project setup needs fixing" in err and "client is missing" in err

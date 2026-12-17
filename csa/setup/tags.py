@@ -77,14 +77,31 @@ class TagStore:
 
 @dataclass
 class Profile:
-    email: str
+    email: str | None = None
     wispr_settings_confirmed_on: str | None = None
+    auto_analyse: bool = True               # rate new calls without asking (first-run answer)
+    calendar_connected: bool | None = None  # the PM's answer, checked against Wispr
+    setup_done_on: str | None = None        # first-run setup finished
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     def content_key(self) -> dict[str, Any]:
         return self.to_dict()
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Profile":
+        auto = data.get("auto_analyse", True)
+        return cls(data.get("email"), data.get("wispr_settings_confirmed_on"),
+                   auto if isinstance(auto, bool) else True,
+                   data.get("calendar_connected"), data.get("setup_done_on"))
+
+
+def effective_auto_analyse(project: Project | None, profile: Profile | None) -> bool:
+    """A project's own setting wins; else the PM's profile; else on."""
+    if project is not None and project.auto_analyse is not None:
+        return project.auto_analyse
+    return profile.auto_analyse if profile else True
 
 
 class ProfileStore:
@@ -95,14 +112,29 @@ class ProfileStore:
 
     def load(self) -> Profile | None:
         data = self._store.read("profile", "me")
-        if data is None:
-            return None
-        return Profile(data["email"], data.get("wispr_settings_confirmed_on"))
+        return None if data is None else Profile.from_dict(data)
 
     def confirm_wispr(self, email: str, today: date | None = None) -> Profile:
-        if not EMAIL_RE.match(email):
+        return self.update(email=email, wispr_settings_confirmed_on=(
+            today or datetime.now(timezone.utc).date()).isoformat())
+
+    def update(self, *, email: str | None = None, auto_analyse: bool | None = None,
+               calendar_connected: bool | None = None, setup_done: bool = False,
+               wispr_settings_confirmed_on: str | None = None,
+               today: date | None = None) -> Profile:
+        """Change only the given fields; create the profile if there is none."""
+        if email is not None and not EMAIL_RE.match(email):
             raise CSAError(f"--email must be an email, got {email!r}")
-        profile = Profile(email.lower(),
-                          (today or datetime.now(timezone.utc).date()).isoformat())
+        profile = self.load() or Profile()
+        if email is not None:
+            profile.email = email.lower()
+        if auto_analyse is not None:
+            profile.auto_analyse = auto_analyse
+        if calendar_connected is not None:
+            profile.calendar_connected = calendar_connected
+        if wispr_settings_confirmed_on is not None:
+            profile.wispr_settings_confirmed_on = wispr_settings_confirmed_on
+        if setup_done and not profile.setup_done_on:
+            profile.setup_done_on = (today or datetime.now(timezone.utc).date()).isoformat()
         self._store.save("profile", "me", profile)
         return profile

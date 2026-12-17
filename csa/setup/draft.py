@@ -16,7 +16,7 @@ from csa.config import PERSONAL_EMAIL_DOMAINS, Settings
 from csa.models import Meeting, Side
 
 # Fields the PM must give; a draft leaves them empty.
-ASK_FIELDS = ("project_code", "name", "client", "stage", "spoken_names")
+ASK_FIELDS = ("project_code", "client")
 
 
 def _domain(email: str | None) -> str | None:
@@ -57,7 +57,7 @@ def draft_from_call(meeting: Meeting, settings: Settings, pm_email: str | None,
     if recurring:
         local = meeting.start_time.astimezone(ZoneInfo(settings.display_tz))
         name = meeting.title.strip() if title_text(meeting.title) else "Weekly call"
-        series.append({"name": name, "weekday": f"{local:%a}".lower(),
+        series.append({"name": name, "weekdays": [f"{local:%a}".lower()],
                        "start_time": f"{local:%H:%M}"})
 
     draft: dict[str, Any] = {
@@ -65,7 +65,6 @@ def draft_from_call(meeting: Meeting, settings: Settings, pm_email: str | None,
         "start_date": (today or date.today()).isoformat(),
         "pm": pm_email.lower() if pm_email else None,
         "tech_leads": [],
-        "spoken_names": [],
         "client_domains": domains,
         "ideas2it_team": ours,
         "client_team": theirs,
@@ -75,8 +74,6 @@ def draft_from_call(meeting: Meeting, settings: Settings, pm_email: str | None,
         "mom_expected": False,
     }
     missing = [f for f in ASK_FIELDS if not draft[f]]
-    if not draft["pm"]:
-        missing.append("pm")
-    if not theirs:
-        missing.append("client_team")
+    if not domains and not any(p["email"] for p in theirs):
+        missing.append("client_domains")
     return draft, missing, unsure

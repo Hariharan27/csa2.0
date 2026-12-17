@@ -1,8 +1,10 @@
 """Project setup: the FRS Config and People tabs, kept as one JSON file per project.
 
-The PM fills it once by chatting with the csa-project-setup skill. Claude writes a draft
-file; `validate_project` checks it and lists every problem at once; `ProjectStore`
-saves it under data/projects/ (git-ignored: it holds client names and emails).
+The PM fills it by chatting with the client-pulse skill. Only the code, the client and a
+way to recognise the client (an email domain or a client email) are required; the rest
+is optional and filled in over time. `validate_project` checks a file and lists every
+problem at once; `ProjectStore` saves it under data/projects/ (git-ignored: it holds
+client names and emails).
 """
 
 from __future__ import annotations
@@ -55,10 +57,18 @@ class Person:
 class Series:
     series_id: str          # slug, e.g. "sprint-review"
     name: str
-    weekday: str            # mon..sun
+    weekdays: list[str]     # mon..sun, e.g. ["mon", "tue", "wed", "thu", "fri"]
     start_time: str         # HH:MM in tz
     tz: str
     spoken_names: list[str] = field(default_factory=list)
+
+    @property
+    def days_text(self) -> str:
+        """"tue", "mon-fri" or "mon,wed" for display."""
+        idx = [WEEKDAYS.index(d) for d in self.weekdays]
+        if len(idx) > 2 and idx == list(range(idx[0], idx[-1] + 1)):
+            return f"{self.weekdays[0]}-{self.weekdays[-1]}"
+        return ",".join(self.weekdays)
 
 
 @dataclass
@@ -73,9 +83,9 @@ class Project:
     project_code: str
     name: str
     client: str
-    stage: str
-    start_date: str
-    pm: str
+    stage: str               # "" when not given
+    start_date: str          # "" when not given
+    pm: str                  # "" when not given
     spoken_names: list[str]
     ideas2it_team: list[Person]
     client_team: list[Person]
@@ -86,6 +96,7 @@ class Project:
     quiet_periods: list[QuietPeriod] = field(default_factory=list)
     calendar_access: bool | None = None
     mom_expected: bool | None = None
+    auto_analyse: bool | None = None   # None: follow the PM profile
     setup_checked_by: str | None = None
     setup_checked_on: str | None = None
     updated_at: str | None = None
@@ -142,6 +153,38 @@ def _email(value: Any, where: str, problems: list[str], required: bool = False) 
     return value.strip().lower()
 
 
+def _opt_str(data: dict, key: str, problems: list[str]) -> str:
+    value = data.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        problems.append(f"{key} must be text")
+        return ""
+    return value.strip()
+
+
+def _days(raw: dict, where: str, problems: list[str]) -> list[str]:
+    """Weekdays from "weekdays": [...] or "weekday": "tue" | "mon-fri" | "mon,wed"."""
+    value = raw.get("weekdays", raw.get("weekday"))
+    parts = value if isinstance(value, list) else str(value or "").split(",")
+    days: list[str] = []
+    for part in parts:
+        text = str(part).strip().lower()
+        ends = [t.strip()[:3] for t in text.split("-")] if "-" in text else [text[:3]]
+        if not all(e in WEEKDAYS for e in ends) or len(ends) > 2:
+            problems.append(f"{where}weekday must be one of {', '.join(WEEKDAYS)} "
+                            f"or a range like mon-fri, got {part!r}")
+            return []
+        a, b = WEEKDAYS.index(ends[0]), WEEKDAYS.index(ends[-1])
+        if b < a:
+            problems.append(f"{where}weekday range {part!r} runs backwards")
+            return []
+        days += [d for d in WEEKDAYS[a:b + 1] if d not in days]
+    if not days:
+        problems.append(f"{where}weekday must be one of {', '.join(WEEKDAYS)}")
+    return sorted(days, key=WEEKDAYS.index)
+
+
 def _date(value: Any, where: str, problems: list[str]) -> str:
     try:
         return date.fromisoformat(str(value)).isoformat()
@@ -161,8 +204,10 @@ def _str_list(value: Any, where: str, problems: list[str]) -> list[str]:
 
 def _people(value: Any, side: Side, settings: Settings, problems: list[str]) -> list[Person]:
     label = "ideas2it_team" if side is Side.IDEAS2IT else "client_team"
-    if not isinstance(value, list) or not value:
-        problems.append(f"{label} needs at least one person")
+    if value is None:
+        return []                   # people are optional; calls fill them in later
+    if not isinstance(value, list):
+        problems.append(f"{label} must be a list")
         return []
     people: list[Person] = []
     for i, raw in enumerate(value, start=1):
@@ -206,9 +251,7 @@ def _series(value: Any, default_tz: str, problems: list[str]) -> list[Series]:
         sid = str(raw.get("series_id") or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"))
         if not SLUG_RE.match(sid):
             problems.append(f"{where}series_id {sid!r} must be lowercase letters, digits and -")
-        weekday = str(raw.get("weekday", "")).lower()[:3]
-        if weekday not in WEEKDAYS:
-            problems.append(f"{where}weekday must be one of {', '.join(WEEKDAYS)}")
+        weekdays = _days(raw, where, problems)
         start = str(raw.get("start_time", ""))
         if not TIME_RE.match(start):
             problems.append(f"{where}start_time must be HH:MM (24 hour), got {start!r}")
@@ -218,7 +261,7 @@ def _series(value: Any, default_tz: str, problems: list[str]) -> list[Series]:
         except (ZoneInfoNotFoundError, ValueError):
             problems.append(f"{where}tz {tz!r} is not a known time zone")
         spoken = _str_list(raw.get("spoken_names"), f"{where}spoken_names", problems)
-        out.append(Series(sid, name, weekday, start, tz, spoken or [name]))
+        out.append(Series(sid, name, weekdays, start, tz, spoken or [name]))
     ids = [s.series_id for s in out]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         problems.append(f"series_id {dup!r} is used twice")
@@ -237,17 +280,19 @@ def validate_project(data: Any, settings: Settings,
     if not CODE_RE.match(code):
         problems.append("project_code must be 2 to 10 capital letters or digits, starting "
                         f"with a letter (e.g. SAMP), got {data.get('project_code')!r}")
-    name = _req_str(data, "name", "", problems)
     client = _req_str(data, "client", "", problems)
-    stage = _req_str(data, "stage", "", problems)
-    start_date = _date(data.get("start_date"), "start_date", problems)
-    pm = _email(data.get("pm"), "pm", problems, required=True) or ""
+    name = _opt_str(data, "name", problems) or client
+    stage = _opt_str(data, "stage", problems)
+    start_date = (_date(data.get("start_date"), "start_date", problems)
+                  if data.get("start_date") else "")
+    pm = _email(data.get("pm"), "pm", problems) or ""
     tech_leads = [e for i, v in enumerate(_str_list(data.get("tech_leads"), "tech_leads", problems))
                   if (e := _email(v, f"tech_leads[{i + 1}]", problems))]
 
+    # Names people say aloud for the project; by default the client's name.
     spoken = _str_list(data.get("spoken_names"), "spoken_names", problems)
-    if not spoken:
-        problems.append("spoken_names needs at least one name people say aloud for the project")
+    if "spoken_names" not in data and len(client) >= 3:
+        spoken = [client]
     for s in spoken:
         if len(s) < 3:
             problems.append(f"spoken name {s!r} is too short to detect reliably (3+ characters)")
@@ -267,7 +312,7 @@ def validate_project(data: Any, settings: Settings,
     clients = _people(data.get("client_team"), Side.CLIENT, settings, problems)
     series = _series(data.get("series"), settings.display_tz, problems)
 
-    capture_raw = data.get("capture")
+    capture_raw = data.get("capture") or Capture.ALL_CLIENT_CALLS.value
     try:
         capture = Capture(capture_raw)
     except ValueError:
@@ -287,7 +332,11 @@ def validate_project(data: Any, settings: Settings,
             problems.append(f"quiet_periods[{i}] ends before it starts")
         quiet.append(QuietPeriod(qs, qe, str(q.get("reason") or "")))
 
-    for key in ("calendar_access", "mom_expected"):
+    if not domains and not any(p.email for p in clients):
+        problems.append("client_domains needs the client's email domain (e.g. sampleco.com), "
+                        "or list a client person with an email")
+
+    for key in ("calendar_access", "mom_expected", "auto_analyse"):
         if data.get(key) is not None and not isinstance(data.get(key), bool):
             problems.append(f"{key} must be true, false or null")
 
@@ -323,7 +372,7 @@ def validate_project(data: Any, settings: Settings,
         pm=pm, spoken_names=spoken, ideas2it_team=team, client_team=clients,
         capture=capture, tech_leads=tech_leads, client_domains=domains, series=series,
         quiet_periods=quiet, calendar_access=data.get("calendar_access"),
-        mom_expected=data.get("mom_expected"),
+        mom_expected=data.get("mom_expected"), auto_analyse=data.get("auto_analyse"),
         setup_checked_by=data.get("setup_checked_by"),
         setup_checked_on=data.get("setup_checked_on"),
     ), [], warnings

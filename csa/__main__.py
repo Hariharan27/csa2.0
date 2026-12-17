@@ -10,7 +10,7 @@ Commands
     other                             list calls that matched no project, with guesses.
     regroup                           map all calls again after a setup change.
     assign MEETING_ID CODE            put a call in a project; learn rules from it.
-    profile confirm-wispr|show        record that Wispr settings are done (FR-SET-06).
+    profile confirm-wispr|set|show    Wispr settings done (FR-SET-06); first-run answers.
     status                            what is set up and what needs attention.
 
 Exit codes: 0 ok, 2 bad input or source data, 1 unexpected error.
@@ -226,7 +226,7 @@ def cmd_project_list(args: argparse.Namespace) -> int:
         print("No projects set up yet.")
     for p in projects:
         checked = f"checked {p.setup_checked_on}" if p.setup_checked_on else "NOT checked"
-        series = ", ".join(f"{s.series_id} ({s.weekday} {s.start_time})" for s in p.series) or "no series"
+        series = ", ".join(f"{s.series_id} ({s.days_text} {s.start_time})" for s in p.series) or "no series"
         print(f"{p.project_code:<10} {p.name} | {p.client} | {checked} | {series}")
     return 0
 
@@ -365,7 +365,7 @@ def cmd_project_draft(args: argparse.Namespace) -> int:
     print(f"  our people:     {', '.join(p['name'] for p in draft['ideas2it_team']) or 'none found'}")
     if draft["series"]:
         s = draft["series"][0]
-        print(f"  recurring:      {s['name']}, {s['weekday']} {s['start_time']}")
+        print(f"  recurring:      {s['name']}, {', '.join(s['weekdays'])} {s['start_time']}")
     if unsure:
         print(f"  not sure which side: {', '.join(unsure)}")
     print(f"Still needed: {', '.join(missing) or 'nothing'}")
@@ -394,13 +394,35 @@ def cmd_profile_confirm(args: argparse.Namespace) -> int:
     return 0
 
 
+def _yes_no(value: str | None) -> bool | None:
+    return None if value is None else value == "yes"
+
+
+def cmd_profile_set(args: argparse.Namespace) -> int:
+    profile = ProfileStore(_data_dir(args)).update(
+        email=args.email, auto_analyse=_yes_no(args.auto_analyse),
+        calendar_connected=_yes_no(args.calendar), setup_done=args.done)
+    _print_profile(profile)
+    return 0
+
+
+def _print_profile(profile) -> None:
+    calendar = {True: "connected", False: "not connected", None: "not asked"}
+    print(f"Email:          {profile.email or 'not set'}")
+    print(f"Auto-analyse:   {'on' if profile.auto_analyse else 'off'}")
+    print(f"Calendar:       {calendar[profile.calendar_connected]}")
+    print(f"Wispr settings: confirmed {profile.wispr_settings_confirmed_on}"
+          if profile.wispr_settings_confirmed_on else "Wispr settings: not confirmed")
+    print(f"First-run setup: done {profile.setup_done_on}" if profile.setup_done_on
+          else "First-run setup: not done")
+
+
 def cmd_profile_show(args: argparse.Namespace) -> int:
     profile = ProfileStore(_data_dir(args)).load()
     if profile is None:
-        print("No profile yet. Run: python3 -m csa profile confirm-wispr --email EMAIL")
+        print("No profile yet. First-run setup has not been done.")
     else:
-        print(f"{profile.email}: Wispr settings confirmed on "
-              f"{profile.wispr_settings_confirmed_on or 'never'}")
+        _print_profile(profile)
     return 0
 
 
@@ -530,6 +552,12 @@ def build_parser() -> argparse.ArgumentParser:
     pcw = data_dir(prof.add_parser("confirm-wispr", help="record that Wispr settings are done"))
     pcw.add_argument("--email", required=True)
     pcw.set_defaults(func=cmd_profile_confirm)
+    ps = data_dir(prof.add_parser("set", help="save first-run answers"))
+    ps.add_argument("--email")
+    ps.add_argument("--auto-analyse", choices=("yes", "no"))
+    ps.add_argument("--calendar", choices=("yes", "no"), help="calendar connected in Wispr")
+    ps.add_argument("--done", action="store_true", help="first-run setup is finished")
+    ps.set_defaults(func=cmd_profile_set)
     data_dir(prof.add_parser("show", help="show your profile")).set_defaults(func=cmd_profile_show)
 
     st = data_dir(sub.add_parser("status", help="setup check: what is ready, what to fix"))
