@@ -1,4 +1,4 @@
-"""Local store: one JSON file per record, by kind (meetings, ratings).
+"""Local store: one JSON file per record, by kind (meetings, ratings, outcomes).
 
 Idempotent (FR-CAP-03): saving the same record twice writes nothing the second time
 and keeps the first timestamp. Writes are atomic, so a crash never leaves half a file.
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from csa.errors import CSAError
-from csa.models import Meeting, Rating
+from csa.models import Meeting, Outcome, Rating
 
 
 class SaveResult(str, Enum):
@@ -160,3 +160,30 @@ class RatingStore:
 
     def save(self, rating: Rating) -> SaveResult:
         return self._store.save(rating.meeting_source, rating.meeting_id, rating)
+
+    def load_all(self) -> list[dict[str, Any]]:
+        """Saved ratings as plain dicts (the report reads them; nothing rebuilds them)."""
+        return self._store.read_all()
+
+    def exists(self, source: str, meeting_id: str) -> bool:
+        return self._store.path(source, meeting_id).exists()
+
+
+class OutcomeStore:
+    """Outcomes of internal calls, one file per call (data/outcomes/)."""
+
+    def __init__(self, root: Path):
+        self._store = JsonStore(root, "outcomes", "analysed_at", ("analysed_at", "analysed_by"))
+        self.dir = self._store.dir
+
+    def path_for(self, outcome: Outcome) -> Path:
+        return self._store.path(outcome.meeting_source, outcome.meeting_id)
+
+    def save(self, outcome: Outcome) -> SaveResult:
+        return self._store.save(outcome.meeting_source, outcome.meeting_id, outcome)
+
+    def load_all(self) -> list[dict[str, Any]]:
+        return self._store.read_all()
+
+    def exists(self, source: str, meeting_id: str) -> bool:
+        return self._store.path(source, meeting_id).exists()

@@ -20,16 +20,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from csa.analysis import rules
+from csa.analysis.quotes import find_turn as _find_turn, norm as _norm
 from csa.errors import CSAError
-from csa.models import (Meeting, Rating, RatingLevel, Reason, Side, TranscriptStatus,
-                        TranscriptTurn)
+from csa.models import Meeting, Rating, RatingLevel, Reason, Side, TranscriptStatus
 
 MIN_QUOTE_WORDS = 3
 MAX_QUOTE_WORDS = 60
@@ -65,24 +64,6 @@ def load_findings(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise FindingsError(["the file must be a JSON object"])
     return data
-
-
-def _norm(text: str) -> str:
-    text = text.replace("’", "'").replace("‘", "'")
-    text = text.replace("“", '"').replace("”", '"')
-    return " ".join(text.split()).casefold()
-
-
-def _strip_edges(text: str) -> str:
-    return re.sub(r"^[\s\"'.,;:!?-]+|[\s\"'.,;:!?-]+$", "", text)
-
-
-def _find_turn(quote: str, turns: list[TranscriptTurn]) -> TranscriptTurn | None:
-    needle = _norm(_strip_edges(quote))
-    for turn in turns:
-        if needle and needle in _norm(turn.text):
-            return turn
-    return None
 
 
 def _parse(data: dict[str, Any], meeting: Meeting) -> tuple[list[_Finding], list[str]]:

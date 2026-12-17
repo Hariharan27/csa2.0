@@ -4,6 +4,7 @@ Commands
     capture RAW_FILE                  validate a raw Wispr capture, group it, save, report.
     transcript MEETING_ID             print a saved meeting's turns with each side.
     rate MEETING_ID FINDINGS_FILE     check findings, rate the call, save, report.
+    outcome MEETING_ID FINDINGS_FILE  internal call: check its outcomes, save, report.
     project save|show|list|check|draft  project setup; draft one from a call in Other.
     tag CODE [--series ID]            "starting now": the next call belongs to CODE.
     calls FILE                        map listed calls (and upcoming ones) to projects.
@@ -28,18 +29,19 @@ from zoneinfo import ZoneInfo
 
 from csa import pipeline
 from csa.analysis import sentiment
+from csa.analysis.outcome import analyse_outcome
 from csa.analysis.grouping import GroupResult
 from csa.calls import CallEntry
 from csa.config import load_settings
 from csa.errors import CSAError
-from csa.models import Meeting, Rating, Side, TranscriptStatus
+from csa.models import Meeting, Outcome, OutcomeKind, Rating, Side, TranscriptStatus
 from csa.setup import readiness
 from csa.setup.draft import draft_from_call
 from csa.setup.project import ProjectStore, validate_project
 from csa.setup.tags import ProfileStore, TagStore, make_tag
 from csa.sources import wispr
 from csa.sources import wispr_fields
-from csa.store import MeetingStore, RatingStore, SaveResult, record_filename
+from csa.store import MeetingStore, OutcomeStore, RatingStore, SaveResult, record_filename
 
 log = logging.getLogger("csa")
 
@@ -182,6 +184,35 @@ def cmd_rate(args: argparse.Namespace) -> int:
     log.info("rate meeting_id=%s level=%s result=%s", rating.meeting_id,
              rating.level.value, result.value)
     print(_rating_report(rating, f"{result.value} -> {store.path_for(rating)}"))
+    return 0
+
+
+def _outcome_report(outcome: Outcome, saved: str) -> str:
+    lines = [f"Outcome:     {outcome.summary}", f"Saved:       {saved}"]
+    for kind in OutcomeKind:
+        items = outcome.of(kind)
+        if not items:
+            continue
+        lines.append(f"\n{kind.label}s ({len(items)})")
+        for item in items:
+            extra = ", ".join(x for x in (item.owner, f"due {item.due}" if item.due else None) if x)
+            lines.append(f"  - {item.text}" + (f" [{extra}]" if extra else ""))
+            lines.append(f'    "{item.quote}" - {item.speaker}')
+    if not outcome.items:
+        lines.append("\nNo decisions, blockers, open questions, actions or client risks found.")
+    return "\n".join(lines)
+
+
+def cmd_outcome(args: argparse.Namespace) -> int:
+    root = _data_dir(args)
+    meeting = MeetingStore(root).load(args.source, args.meeting_id)
+    findings = sentiment.load_findings(Path(args.findings_file))
+    outcome = analyse_outcome(meeting, findings, analysed_by=args.by)
+    store = OutcomeStore(root)
+    result = store.save(outcome)
+    log.info("outcome meeting_id=%s items=%d result=%s", outcome.meeting_id,
+             len(outcome.items), result.value)
+    print(_outcome_report(outcome, f"{result.value} -> {store.path_for(outcome)}"))
     return 0
 
 
@@ -494,6 +525,14 @@ def build_parser() -> argparse.ArgumentParser:
     rate.add_argument("--rated-by", help="email of the person running the rating")
     rate.add_argument("--data-dir", help="where meetings are saved (default: ~/.csa/data)")
     rate.set_defaults(func=cmd_rate)
+
+    oc = sub.add_parser("outcome", help="internal call: check outcomes, save them")
+    oc.add_argument("meeting_id")
+    oc.add_argument("findings_file", help="outcome findings JSON written by the skill")
+    oc.add_argument("--source", default="wispr")
+    oc.add_argument("--by", help="email of the person running it")
+    oc.add_argument("--data-dir", help="where meetings are saved (default: ~/.csa/data)")
+    oc.set_defaults(func=cmd_outcome)
 
     def data_dir(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
         p.add_argument("--data-dir", help="data folder (default: ~/.csa/data)")

@@ -190,6 +190,58 @@ class Rating:
         return data
 
 
+class OutcomeKind(str, Enum):
+    DECISION = "decision"            # what was agreed
+    BLOCKER = "blocker"              # what is stuck
+    OPEN_QUESTION = "open_question"  # what is still undecided
+    ACTION = "action"                # who does what, by when
+    CLIENT_RISK = "client_risk"      # client risk our team reported (second-hand)
+
+    @property
+    def label(self) -> str:
+        return self.value.replace("_", " ").capitalize()
+
+
+@dataclass
+class OutcomeItem:
+    """One outcome of an internal call, backed by a verbatim quote from the call."""
+    kind: OutcomeKind
+    text: str            # one line in plain words, written by the AI
+    quote: str           # exact words from one turn, checked against the transcript
+    speaker: str
+    date: str            # meeting date, YYYY-MM-DD
+    owner: str | None = None     # actions only
+    due: str | None = None       # actions only, YYYY-MM-DD
+    timestamp: str | None = None
+
+
+@dataclass
+class Outcome:
+    """What an internal call settled, left stuck or left open (not a sentiment rating)."""
+    meeting_id: str
+    meeting_source: str
+    project_code: str | None
+    week: str
+    summary: str
+    items: list[OutcomeItem]
+    input_hash: str
+    analysed_by: str | None = None
+    analysed_at: datetime | None = None
+    schema_version: int = SCHEMA_VERSION
+
+    def to_dict(self) -> dict[str, Any]:
+        return _jsonable(asdict(self))
+
+    def content_key(self) -> dict[str, Any]:
+        data = self.to_dict()
+        for key in ("analysed_at", "analysed_by"):
+            data.pop(key, None)
+        return data
+
+    def of(self, kind: OutcomeKind) -> list[OutcomeItem]:
+        return [i for i in self.items if i.kind is kind]
+
+
 def parse_dt(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
