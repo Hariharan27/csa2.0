@@ -227,7 +227,9 @@ def parse_meeting(
 
     transcript_text = (raw.get("transcript") or "").strip()
     has_transcript = _get(record, F.MEETING["has_transcript"])
-    if has_transcript is True and not transcript_text:
+    # null = not fetched. "" = fetched and empty: Wispr says has_transcript for a call with
+    # no meaningful audio but returns no text (seen 2026-12-17); that call has no transcript.
+    if has_transcript is True and raw.get("transcript") is None:
         raise RawInputError(
             f"Meeting {meeting_id} has a transcript in Wispr but none was saved. "
             "Fetch it with get_meeting and view_transcript, page until not truncated, and save again."
@@ -236,6 +238,8 @@ def parse_meeting(
         status = TranscriptStatus.READY
     elif _get(record, F.MEETING["finalized"]) is False:
         status = TranscriptStatus.PROCESSING
+    elif _get(record, F.MEETING["finalized"]) is True and raw.get("transcript") is not None:
+        status = TranscriptStatus.NONE          # final, and Wispr gave no words
     elif now - (end or start) < timedelta(minutes=settings.processing_grace_minutes):
         status = TranscriptStatus.PROCESSING
     else:

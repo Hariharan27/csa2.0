@@ -86,7 +86,7 @@ No questions. Default: last 7 days (the user may say "last 30 days": use that N 
 2. If the meeting is not `shared`: `get_meeting_participants_enriched` and
    `list_meeting_series` with the same id.
 3. Write `~/.csa/runs/raw/<meeting_id>.json`:
-   `{"meeting": <get_meeting response without the transcript>, "transcript": "<joined text or null>",
+   `{"meeting": <get_meeting response without the transcript>, "transcript": "<joined text; \"\" if Wispr returned it empty>",
    "participants": <response or null>, "series": <response or null>, "fetched_at": "<now ISO UTC>"}`
 4. `csa capture ~/.csa/runs/raw/<meeting_id>.json --captured-by <email>`. "still processing"
    → leave it; the next report picks it up.

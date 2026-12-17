@@ -82,6 +82,22 @@ def test_not_finalized_is_processing_even_after_grace():
     assert wispr.parse_meeting(raw, SETTINGS, now=now).transcript_status is TranscriptStatus.NONE
 
 
+
+def test_empty_fetched_transcript_means_no_transcript():
+    # Wispr: has_transcript true, "No meaningful audio", transcript "" (seen 2026-12-17).
+    raw = plain_raw(finalized=True)
+    raw["transcript"] = ""
+    now = datetime(2026, 12, 14, 9, 40, tzinfo=timezone.utc)   # right after the call
+    assert wispr.parse_meeting(raw, SETTINGS, now=now).transcript_status is TranscriptStatus.NONE
+
+
+def test_transcript_not_fetched_is_an_error():
+    raw = plain_raw()
+    raw["transcript"] = None
+    with pytest.raises(RawInputError, match="none was saved"):
+        wispr.parse_meeting(raw, SETTINGS)
+
+
 # ---------- grouping by calendar series ----------
 
 def grouped(mates):
