@@ -6,4 +6,4 @@ Layers:
     csa.store     where normalized records are kept (local JSON now, Sheet later).
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

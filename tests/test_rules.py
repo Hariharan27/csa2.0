@@ -6,7 +6,7 @@ import pytest
 from csa.analysis import rules
 from csa.models import Confidence, RatingLevel as L
 
-SKILL = Path(__file__).parent.parent / "skills" / "csa-call-sentiment" / "SKILL.md"
+SKILL = Path(__file__).parent.parent / "skills" / "client-pulse" / "SKILL.md"
 
 
 @pytest.mark.parametrize("signs,level", [

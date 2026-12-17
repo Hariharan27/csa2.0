@@ -36,9 +36,9 @@ NOTETAKER_SETTINGS = ("detect any call", "start recording automatically",
                       "stop when the call ends", "consent notice on")
 
 FIX = {
-    "not_checked": 'Say "check my CSA setup" so Claude can test the Wispr connector.',
+    "not_checked": 'Run /client-pulse so Claude can test the Wispr connector.',
     "connector": ("In Claude, open Settings > Connectors, add Wispr Flow and sign in with "
-                  "your own Wispr account. Then say \"check my CSA setup\" again."),
+                  "your own Wispr account. Then run /client-pulse again."),
     "calendar": ("Open the Wispr Flow app and connect your work calendar. Without it, "
                  "calls with an invite cannot be matched to a project by their attendees."),
     "calendar_unknown": "Wispr did not say whether a calendar is connected; check in the Wispr app.",
@@ -46,10 +46,10 @@ FIX = {
                  + ", ".join(NOTETAKER_SETTINGS) + '. Then tell Claude "Wispr settings done".'),
     "recordings": ("No call recorded yet. On your next call, check that Wispr shows it is "
                    "recording. If not, recheck the Notetaker settings or press record."),
-    "projects": 'Say "set up a new project".',
+    "projects": 'Run /client-pulse and pick "Set up / change a project".',
     "dm_check": ("Ask your delivery manager to review the project, then tell Claude "
                  "\"<CODE> checked by <their email>\"."),
-    "other": 'Say "what\'s in Other" to sort them.',
+    "other": 'Run /client-pulse and pick "Sort my calls".',
     "unknown": "Capture those calls again and tell Claude which speakers are client.",
 }
 

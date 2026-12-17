@@ -1,7 +1,7 @@
 {
   "name": "csa",
-  "version": "0.4.0",
-  "description": "Customer Sentiment Agent (CSA 2.0): capture client calls from Wispr Flow Notetaker, group them by project and recurring call, and rate client sentiment with quotes as proof.",
+  "version": "0.5.0",
+  "description": "Client Pulse (CSA 2.0): one /client-pulse skill that reads Wispr Flow calls, rates client sentiment with quotes as proof, analyses internal call outcomes, and opens a project-wise HTML report.",
   "author": {"name": "Ideas2IT"},
   "keywords": ["sentiment", "wispr", "meetings", "client health"]
 }

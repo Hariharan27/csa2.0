@@ -148,6 +148,26 @@ Done when: a VDI or no-invite test call, tagged with "starting now", lands in th
 project and series, and an untagged unknown call lands in Other. Built and tested on
 sample data; real-call run pending.
 
+### Step 4: One skill `/client-pulse` and the project sentiment report
+
+Goal: a PM gets project-wise sentiment with almost no effort. The three skills are
+merged into one, `skills/client-pulse/SKILL.md`; the CLI stays as the engine.
+
+- **First run** (once, saved in the profile): connect the calendar in Wispr (Claude only
+  checks it), set up client calls that are not on the calendar, and one
+  **auto-analyse** answer (default yes) for all calls. A project may override it.
+- **Options:** 1) Show my sentiment report 2) Sort my calls 3) Set up / change a project.
+- **Report:** no questions. Read the last 7 days, map calls, fetch and analyse every new
+  call with auto-analyse on (`csa pending`), then `csa report` writes one standalone
+  HTML file in `~/.csa/reports/`: project cards → calls → quotes and actions; Internal
+  and Other groups. Nothing is analysed twice.
+- **Internal calls** (only Ideas2IT people) get an outcome analysis, not sentiment:
+  decisions, blockers, open questions, actions (owner, due) and client risks our team
+  reported (second-hand). Every item has a verbatim quote (`csa/analysis/outcome.py`).
+- **Minimal project:** only code, client and a client domain (or a client email) are
+  required. Recurring calls may run on several days ("mon-fri").
+- No per-call "capture choice" question: auto-analyse replaces it.
+
 ## Later phases (do not build yet)
 
 Build these only when asked, in roughly this order:
@@ -174,31 +194,32 @@ Build these only when asked, in roughly this order:
 ## Project layout
 
 ```
-skills/csa-wispr-capture/SKILL.md  Claude calls Wispr tools, saves ~/.csa/runs/raw/<id>.json
-skills/csa-call-sentiment/SKILL.md Claude finds signs + quotes, saves ~/.csa/runs/findings/<id>.json
-skills/csa-project-setup/SKILL.md  setup chat, "starting now" tags, sorting Other
+skills/client-pulse/SKILL.md       the one skill: first run, report, sort calls, project setup
 csa/models.py                      shared Meeting / Rating models (FRS tab field names)
 csa/sources/wispr.py               validate raw capture -> Meeting
 csa/sources/wispr_fields.py        the only place with Wispr key names
 csa/sources/transcript.py          "Speaker: text" parser (source neutral)
 csa/analysis/rules.py              signs, thresholds, level and confidence rules
 csa/analysis/sentiment.py          validate findings + quotes -> Rating
+csa/analysis/outcome.py            internal calls: validate outcomes + quotes -> Outcome
+csa/analysis/quotes.py             find a verbatim quote in a call's turns
 csa/analysis/sides.py              client vs Ideas2IT order (override, People, Wispr, domain)
 csa/analysis/grouping.py           project + series grouping order, Other with guesses
 csa/analysis/learning.py           rules learned from PM answers (data/rules)
 csa/setup/project.py               project setup model, validation, store (data/projects)
-csa/setup/tags.py                  "starting now" tags and PM profile (data/tags, data/profile)
+csa/setup/tags.py                  "starting now" tags; PM profile and auto-analyse (data/profile)
 csa/setup/readiness.py             setup check: connector, calendar, settings, projects
 csa/calls.py                       call index: every known call and its project (data/calls)
 csa/setup/draft.py                 draft a new project from a call's attendees and time
-csa/pipeline.py                    list, capture, regroup and assign flows across the layers
+csa/pipeline.py                    list, capture, regroup, assign, pending and report calls
+csa/output/report.py               project-wise HTML sentiment report (~/.csa/reports)
 csa/store.py                       idempotent, atomic JSON store (data/<kind>/)
 csa/config.py                      all settings, env overridable (CSA_*)
 bin/csa                            launcher: runs the CLI from any folder
 .claude-plugin/                    plugin.json + marketplace.json (plugin "csa")
-csa/__main__.py                    CLI: csa capture | transcript | rate | project |
-                                   tag | calls | other | regroup | assign |
-                                   profile | status | where
+csa/__main__.py                    CLI: csa capture | transcript | rate | outcome |
+                                   project | tag | calls | other | regroup | assign |
+                                   pending | report | profile | status | where
 tests/                             pytest; fixtures use made-up data only
 ```
 
@@ -211,8 +232,8 @@ Run tests: `python3 -m pytest -q`.
 
 - Installed as a Claude Code plugin from the `ideas2it-csa` marketplace (this repo), so
   the skills work in any folder. Skills call `<skill base dir>/../../bin/csa`.
-- All PM data lives in `~/.csa` (`data/` and `runs/`; override with `CSA_HOME`), never in
-  the repo or the plugin folder.
+- All PM data lives in `~/.csa` (`data/`, `runs/` and `reports/`; override with
+  `CSA_HOME`), never in the repo or the plugin folder.
 - Installs are copies: after a change, bump the version in `csa/__init__.py`,
   `pyproject.toml` and both `.claude-plugin/*.json` (a test checks they agree), then run
   `claude plugin marketplace update ideas2it-csa` and `claude plugin update csa@ideas2it-csa`. Python 3.10+, no runtime dependencies.
@@ -221,7 +242,7 @@ Run tests: `python3 -m pytest -q`.
 
 - Never add a `Co-Authored-By: Claude` line (or any Claude credit) to commits or PRs.
 - Keep commit messages short, one line, in the style of the existing history.
-- Never commit `data/` or `runs/`; they hold meeting data.
+- Never commit `data/`, `runs/` or `reports/`; they hold meeting data.
 
 Skills follow the normal Claude skill format: a folder with `SKILL.md` (name,
 description, steps). Keep `SKILL.md` short and in plain words.
