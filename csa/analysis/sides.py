@@ -101,3 +101,16 @@ def resolve_sides(meeting: Meeting, settings: Settings, hints: SideHints | None 
                 unknown.append(turn.speaker)
         turn.side = seen[turn.speaker]
     meeting.unknown_speakers = unknown
+
+
+def call_kind(meeting: Meeting) -> str:
+    """client: a client took part; internal: only Ideas2IT people; unknown: can't tell yet.
+
+    Uses resolved sides of participants and speakers (call resolve_sides first).
+    """
+    sides = {p.side for p in meeting.participants} | {t.side for t in meeting.turns}
+    if Side.CLIENT in sides:
+        return "client"
+    if sides == {Side.IDEAS2IT}:
+        return "internal"
+    return "unknown"

@@ -13,22 +13,22 @@ next call listing shows it as ready once Wispr has the transcript.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
 from csa.analysis import grouping
 from csa.analysis.grouping import GroupResult, SeriesMate
 from csa.analysis.learning import Rule, RuleStore, rules_from_assignment
-from csa.analysis.sides import SideHints, resolve_sides
+from csa.analysis.sides import SideHints, call_kind, resolve_sides
 from csa.calls import Attendee, CallEntry, CallIndex, copy_group
 from csa.config import Settings
 from csa.errors import CSAError
 from csa.models import Meeting, Side, TranscriptStatus
 from csa.setup.project import Project, ProjectStore
-from csa.setup.tags import Tag, TagStore
+from csa.setup.tags import ProfileStore, Tag, TagStore, effective_auto_analyse
 from csa.sources import wispr
-from csa.store import MeetingStore, SaveResult
+from csa.store import MeetingStore, OutcomeStore, RatingStore, SaveResult
 
 
 # ---------- shared context ----------
@@ -316,3 +316,51 @@ def assign(source: str, meeting_id: str, project_code: str, series_id: str | Non
         meeting, project.project_code, meeting.series_id, by, settings.display_tz))
     # Always regroup: new rules, and calls of the same calendar series, may now match.
     return AssignOutcome(meeting, new_rules, regroup(settings, root))
+
+
+# ---------- what needs analysing ----------
+
+@dataclass
+class Pending:
+    entry: CallEntry
+    kind: str            # client | internal | unknown (decided after capture)
+
+
+@dataclass
+class PendingView:
+    to_analyse: list[Pending]      # auto-analyse on, transcript ready, not analysed yet
+    auto_off: list[Pending]        # same, but the project or profile has auto-analyse off
+    other: int                     # calls in the window with no project (sort them first)
+    processing: int                # still processing in Wispr
+
+
+def pending_analysis(settings: Settings, root: Path, days: int, now: datetime | None = None,
+                     codes: set[str] | None = None) -> PendingView:
+    """Calls of the last `days` days that have a project and a transcript but no rating
+    or outcome yet. A call is done once it has either, so nothing is analysed twice."""
+    ctx = load_context(settings, root)
+    profile = ProfileStore(root).load()
+    ratings, outcomes = RatingStore(root), OutcomeStore(root)
+    since = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    view = PendingView([], [], 0, 0)
+    for entry in _all_entries(ctx):
+        if entry.start_time < since:
+            continue
+        if entry.project_code not in ctx.by_code:
+            view.other += entry.is_other
+            continue
+        if codes and entry.project_code not in codes:
+            continue
+        if entry.capture_pending and not entry.has_transcript:
+            view.processing += 1
+            continue
+        if not entry.has_transcript or ratings.exists(entry.source, entry.meeting_id) \
+                or outcomes.exists(entry.source, entry.meeting_id):
+            continue
+        meeting = _meeting_for(entry, ctx)
+        resolve_sides(meeting, settings, ctx.hints(entry.project_code))
+        item = Pending(entry, call_kind(meeting))
+        on = effective_auto_analyse(ctx.by_code[entry.project_code], profile)
+        (view.to_analyse if on else view.auto_off).append(item)
+    return view
+

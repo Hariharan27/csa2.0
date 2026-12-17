@@ -13,6 +13,7 @@ Commands
     assign MEETING_ID CODE            put a call in a project; learn rules from it.
     profile confirm-wispr|set|show    Wispr settings done (FR-SET-06); first-run answers.
     status                            what is set up and what needs attention.
+    pending [--days N] [--all]        calls to analyse now (JSON for the skill).
 
 Exit codes: 0 ok, 2 bad input or source data, 1 unexpected error.
 """
@@ -373,6 +374,26 @@ def cmd_other(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_pending(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    codes = {c.upper() for c in args.project} or None
+    view = pipeline.pending_analysis(settings, _data_dir(args), args.days, codes=codes)
+    tz = ZoneInfo(settings.display_tz)
+
+    def row(p: pipeline.Pending) -> dict:
+        e = p.entry
+        return {"meeting_id": e.meeting_id, "source": e.source, "title": e.title,
+                "start": _when(e.start_time, tz), "project_code": e.project_code,
+                "kind": p.kind, "captured": e.captured}
+
+    analyse = view.to_analyse + (view.auto_off if args.all else [])
+    print(json.dumps({"analyse": [row(p) for p in analyse],
+                      "auto_off": [] if args.all else [row(p) for p in view.auto_off],
+                      "other": view.other, "processing": view.processing},
+                     indent=2, ensure_ascii=False))
+    return 0
+
+
 def cmd_regroup(args: argparse.Namespace) -> int:
     moves = pipeline.regroup(load_settings(), _data_dir(args))
     _print_moves(moves)
@@ -598,6 +619,13 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--done", action="store_true", help="first-run setup is finished")
     ps.set_defaults(func=cmd_profile_set)
     data_dir(prof.add_parser("show", help="show your profile")).set_defaults(func=cmd_profile_show)
+
+    pn = data_dir(sub.add_parser("pending", help="calls to analyse now, as JSON"))
+    pn.add_argument("--days", type=int, default=7, help="look back this many days (default 7)")
+    pn.add_argument("--all", action="store_true", help="include projects with auto-analyse off")
+    pn.add_argument("--project", action="append", default=[], metavar="CODE",
+                    help="only this project (repeatable)")
+    pn.set_defaults(func=cmd_pending)
 
     st = data_dir(sub.add_parser("status", help="setup check: what is ready, what to fix"))
     st.add_argument("--connector", help="Wispr check file (default: <runs>/setup/connector-check.json)")
